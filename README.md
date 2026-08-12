@@ -1,0 +1,114 @@
+# PlantPulse
+
+DIY plant monitoring: ESP32 sensor nodes that measure soil moisture, ambient conditions and light, and publish every reading to a free Supabase backend you can query from anywhere.
+
+## What it is
+
+PlantPulse turns any potted plant into something you can check remotely. A small, cheap (~15–25 €) sensor node sits in the pot: a capacitive soil moisture probe in the dirt, plus optional air temperature/humidity (DHT22) and light (BH1750) sensors, all wired to an ESP32. Every 30 minutes the node wakes from deep sleep, takes a reading, pushes it over HTTPS to a PostgreSQL database hosted on Supabase's free tier, and goes back to sleep.
+
+Because the data lives behind a hosted REST API rather than on your LAN, you can check on your plants from anywhere — no port forwarding, no VPN, no server of your own to maintain. Each plant carries its own moisture thresholds in the database, so "does it need water?" is a query, not a guess.
+
+## How it works
+
+```text
+ ┌─────────────────────────┐
+ │  Plant pot              │
+ │  ┌───────────────────┐  │      HTTPS POST             ┌──────────────────┐
+ │  │ ESP32 node        │  │   (every 30 min)            │  Supabase        │
+ │  │  · soil moisture  │──┼────────────────────────────▶│  PostgreSQL      │
+ │  │  · DHT22 (opt.)   │  │   /rest/v1/readings         │  + PostgREST API │
+ │  │  · BH1750 (opt.)  │  │                             │  + RLS policies  │
+ │  └───────────────────┘  │                             └────────┬─────────┘
+ └─────────────────────────┘                                      │ REST
+                                                                  ▼
+                                                       any client, anywhere
+```
+
+The node is fire-and-forget: all waits are bounded by explicit timeouts, and any failure (WiFi down, HTTP error, sensor glitch) is logged over serial and simply skipped until the next wake-up. Optional sensors that fail or aren't installed are reported as `null`, never as fake values.
+
+## Engineering notes
+
+*   **Capacitive over resistive soil sensing** — resistive probes corrode within weeks in wet soil; the capacitive probe has no exposed metal and stays accurate for years. Raw ADC values are averaged over 16 samples (the sensor output has significant ripple) and mapped through a per-unit two-point calibration (dry air / glass of water), because individual sensor units differ substantially.
+*   **Deep sleep architecture** — the whole duty cycle lives in `setup()`; `loop()` is intentionally empty since deep sleep resets the chip. This keeps power draw low and the firmware trivially restartable: every cycle starts from a clean state.
+*   **Serverless backend** — Supabase provides PostgreSQL, an auto-generated REST API (PostgREST) and row-level security on the free tier. The schema ships as one idempotent SQL file; RLS limits the shipped `anon` key to inserting readings and reading data, nothing else.
+*   **`needs_water` is computed in the database** — the `latest_readings` view joins each plant's latest reading with its own thresholds, so any client resolves the home-screen question ("which plants need attention?") with a single request.
+
+## Repository layout
+
+```text
+PlantPulse/
+├── firmware/plantpulse/
+│   ├── plantpulse.ino       # ESP32 sketch: wake → measure → publish → deep sleep
+│   └── config.example.h     # config template (copy to config.h, which is gitignored)
+├── supabase/
+│   └── schema.sql           # full schema: tables, index, latest_readings view, RLS
+└── docs/                    # step-by-step build guides (in Spanish)
+    ├── 01-lista-de-compra.md      # shopping list (~15–25 € per node)
+    ├── 02-montaje-y-cableado.md   # wiring, placement, calibration
+    └── 03-puesta-en-marcha.md     # Supabase setup, flashing, verification
+```
+
+## Hardware
+
+| Part | Role | Required |
+|---|---|---|
+| ESP32 DevKit V1 | MCU + WiFi | yes |
+| Capacitive soil moisture sensor v1.2/v2.0 | soil moisture (analog, GPIO 34) | yes |
+| DHT22 / AM2302 module | air temperature + humidity (GPIO 4) | optional |
+| BH1750 module | light level in lux (I2C, GPIO 21/22) | optional |
+
+Everything connects with female-female dupont wires; no soldering. Full wiring tables and an ASCII schematic are in [`docs/02-montaje-y-cableado.md`](docs/02-montaje-y-cableado.md).
+
+## Getting started
+
+The detailed walkthrough (with expected outputs and a troubleshooting table) is [`docs/03-puesta-en-marcha.md`](docs/03-puesta-en-marcha.md). In short:
+
+1.  **Backend:** create a free Supabase project, run [`supabase/schema.sql`](supabase/schema.sql) in the SQL Editor, insert a row into `plants` and note its UUID.
+2.  **Toolchain:** Arduino IDE 2 with the Espressif ESP32 board package, plus the *DHT sensor library* (Adafruit) and *BH1750* (Christopher Laws) libraries.
+3.  **Firmware:** copy `firmware/plantpulse/config.example.h` to `config.h`, fill in WiFi credentials (2.4 GHz only), Supabase URL + anon key, the plant UUID and your calibration values, then flash with board *ESP32 Dev Module*.
+4.  **Verify:** watch the serial monitor at 115200 baud for `[http] 201: lectura registrada`, then check the `readings` table in Supabase.
+
+## Data contract
+
+`readings` insert payload (sent by the firmware):
+
+```json
+{
+  "plant_id": "8f8e6c1a-…",
+  "soil_moisture_pct": 41.7,
+  "soil_moisture_raw": 2451,
+  "air_temp_c": 24.1,
+  "air_humidity_pct": 51.2,
+  "light_lux": 342.5
+}
+```
+
+`latest_readings` view (one row per plant — what a dashboard or app should read):
+
+| column | meaning |
+|---|---|
+| `plant_id`, `name`, `species`, `location` | plant identity |
+| `soil_moisture_pct`, `air_temp_c`, `air_humidity_pct`, `light_lux` | latest measurement (`null` = sensor absent/failed) |
+| `moisture_min_pct`, `moisture_max_pct` | per-plant comfort band |
+| `needs_water` | `true` when the latest moisture is below the plant's minimum |
+| `created_at` | timestamp of the latest reading |
+
+Example query with `curl`:
+
+```bash
+curl "https://<project>.supabase.co/rest/v1/latest_readings?select=name,soil_moisture_pct,needs_water" \
+  -H "apikey: <anon-key>" -H "Authorization: Bearer <anon-key>"
+```
+
+## Troubleshooting
+
+*   **`[wifi] timeout`** — wrong credentials or a 5 GHz-only network; the ESP32 only joins 2.4 GHz.
+*   **HTTP `401`** — anon key mistyped or truncated (it is very long).
+*   **Moisture stuck at 0% or 100%** — calibration values in `config.h` don't match your sensor unit; redo the two-point calibration.
+*   **Upload stuck at `Connecting....`** — hold the board's BOOT button until flashing starts.
+
+More cases in [`docs/03-puesta-en-marcha.md`](docs/03-puesta-en-marcha.md#problemas-típicos).
+
+## License
+
+[MIT](LICENSE) — Juan Martos Cuevas ([juanmmm21](https://github.com/juanmmm21)).
