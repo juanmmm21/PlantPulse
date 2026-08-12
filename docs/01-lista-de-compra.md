@@ -1,0 +1,36 @@
+# 01 · Lista de compra
+
+Qué comprar para montar **un nodo de sensores** (una maceta monitorizada). Todo se encuentra en Amazon o AliExpress; en AliExpress cuesta la mitad pero tarda semanas.
+
+## Imprescindible
+
+| Pieza | Qué es | Precio aprox. |
+|---|---|---|
+| **ESP32 DevKit V1** (30 pines, con WiFi) | El "cerebro": mide y envía los datos por WiFi | 5–9 € |
+| **Sensor capacitivo de humedad de suelo v1.2/v2.0** | Se clava en la tierra y mide cuánta agua hay | 2–4 € |
+| **Cables dupont hembra-hembra** (pack de 40) | Para conectar sensores a la placa sin soldar | 3–5 € |
+| **Cable micro-USB de datos + cargador USB** | Alimenta el nodo (cualquier cargador de móvil vale) | 0 € si tienes por casa |
+
+> ⚠️ **Compra el sensor de humedad CAPACITIVO, no el resistivo.** El resistivo (dos púas doradas tipo tenedor) se corroe en semanas dentro de la tierra húmeda y empieza a mentir. El capacitivo es una placa negra alargada sin metal expuesto y dura años.
+
+## Recomendado (contexto ambiental)
+
+| Pieza | Qué aporta | Precio aprox. |
+|---|---|---|
+| **DHT22 / AM2302** (módulo de 3 pines) | Temperatura y humedad del aire — para saber si la planta pasa frío o calor | 3–5 € |
+| **BH1750** (módulo I2C) | Nivel de luz en lux — para saber si le llega suficiente luz | 2–3 € |
+
+El firmware trata ambos como opcionales: si no los montas, se desactivan en la configuración y listo.
+
+## Opcional
+
+*   **Mini protoboard (400 puntos):** para probar el montaje antes de dejarlo fijo (~3 €).
+*   **Caja o tupper pequeño:** para proteger el ESP32 del agua de riego si la maceta está en exterior.
+
+**Total por nodo completo: ~15–25 €.**
+
+## Si quieres monitorizar varias plantas
+
+Cada maceta lleva su propio nodo (ESP32 + sensor de suelo). El DHT22 y el BH1750 miden el ambiente de la habitación, así que basta con ponerlos en **uno** de los nodos de cada estancia: para los demás compra solo ESP32 + sensor de suelo (~8–12 € por planta extra).
+
+**Siguiente paso:** [02 · Montaje y cableado](02-montaje-y-cableado.md).
