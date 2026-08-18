@@ -1,0 +1,198 @@
+// Lógica pura del notificador: decide qué avisos se abren y cuáles se cierran,
+// y compone los mensajes de Telegram. No hace E/S ni importa nada, así que se
+// puede probar entera sin base de datos ni red (ver logic_test.ts).
+
+export type AlertKind =
+  | "needs_water"
+  | "node_offline"
+  | "temp_low"
+  | "temp_high"
+  | "low_light";
+
+/** Una fila de la vista `public.plant_status`. */
+export interface PlantStatus {
+  plant_id: string;
+  name: string;
+  species: string | null;
+  location: string | null;
+  alerts_enabled: boolean;
+  moisture_min_pct: number;
+  moisture_recovery_pct: number;
+  temp_min_c: number | null;
+  temp_max_c: number | null;
+  light_lux_min_24h: number | null;
+  offline_after_minutes: number;
+  soil_moisture_pct: number | null;
+  air_temp_c: number | null;
+  air_humidity_pct: number | null;
+  light_lux: number | null;
+  light_lux_max_24h: number | null;
+  last_reading_at: string | null;
+  minutes_since_reading: number | null;
+}
+
+export type AlertDetail = Record<string, number | string | null>;
+
+export interface OpenAlert {
+  id: number;
+  plant_id: string;
+  kind: AlertKind;
+}
+
+export interface NewAlert {
+  plant_id: string;
+  kind: AlertKind;
+  detail: AlertDetail;
+}
+
+export interface AlertPlan {
+  toOpen: NewAlert[];
+  toResolveIds: number[];
+}
+
+// Márgenes de histéresis: un aviso no se cierra en cuanto el valor roza el
+// umbral, sino cuando lo supera con holgura. Sin esto, una planta oscilando
+// alrededor del umbral generaría un mensaje sí y otro también.
+export const TEMP_HYSTERESIS_C = 1;
+export const LOW_LIGHT_RECOVERY_FACTOR = 1.1;
+
+// Los avisos que dependen de un sensor se congelan mientras el nodo está
+// caído: su última lectura es vieja y no dice nada del estado actual.
+const SENSOR_KINDS: AlertKind[] = [
+  "needs_water",
+  "temp_low",
+  "temp_high",
+  "low_light",
+];
+
+type Verdict =
+  | { state: "open"; detail: AlertDetail }
+  | { state: "resolve" }
+  | { state: "hold" };
+
+/**
+ * Compara el estado actual de cada planta con los avisos ya abiertos y
+ * devuelve qué hay que abrir y qué hay que cerrar. Función pura: no muta
+ * nada de lo que recibe.
+ */
+export function evaluateAlerts(
+  statuses: PlantStatus[],
+  openAlerts: OpenAlert[],
+): AlertPlan {
+  const toOpen: NewAlert[] = [];
+  const toResolveIds: number[] = [];
+
+  for (const status of statuses) {
+    const openByKind = new Map<AlertKind, OpenAlert>();
+    for (const alert of openAlerts) {
+      if (alert.plant_id === status.plant_id) {
+        openByKind.set(alert.kind, alert);
+      }
+    }
+
+    // Planta silenciada: se cierra lo que tuviera abierto y no se abre nada.
+    if (!status.alerts_enabled) {
+      for (const alert of openByKind.values()) {
+        toResolveIds.push(alert.id);
+      }
+      continue;
+    }
+
+    const offline = isOffline(status);
+    const verdicts: Array<[AlertKind, Verdict]> = [
+      ["node_offline", judgeOffline(status, offline)],
+      ["needs_water", judgeNeedsWater(status)],
+      ["temp_low", judgeTempLow(status)],
+      ["temp_high", judgeTempHigh(status)],
+      ["low_light", judgeLowLight(status)],
+    ];
+
+    for (const [kind, rawVerdict] of verdicts) {
+      const verdict = offline && SENSOR_KINDS.includes(kind)
+        ? { state: "hold" as const }
+        : rawVerdict;
+      const already = openByKind.get(kind);
+
+      if (verdict.state === "open" && already === undefined) {
+        toOpen.push({ plant_id: status.plant_id, kind, detail: verdict.detail });
+      } else if (verdict.state === "resolve" && already !== undefined) {
+        toResolveIds.push(already.id);
+      }
+    }
+  }
+
+  return { toOpen, toResolveIds };
+}
+
+function isOffline(status: PlantStatus): boolean {
+  // Sin lecturas nunca: el nodo tampoco está publicando.
+  if (status.minutes_since_reading === null) return true;
+  return status.minutes_since_reading > status.offline_after_minutes;
+}
+
+function judgeOffline(status: PlantStatus, offline: boolean): Verdict {
+  if (!offline) return { state: "resolve" };
+  return {
+    state: "open",
+    detail: {
+      minutes_since_reading: status.minutes_since_reading,
+      offline_after_minutes: status.offline_after_minutes,
+      last_reading_at: status.last_reading_at,
+    },
+  };
+}
+
+function judgeNeedsWater(status: PlantStatus): Verdict {
+  const moisture = status.soil_moisture_pct;
+  if (moisture === null) return { state: "hold" };
+  if (moisture < status.moisture_min_pct) {
+    return {
+      state: "open",
+      detail: {
+        soil_moisture_pct: moisture,
+        moisture_min_pct: status.moisture_min_pct,
+      },
+    };
+  }
+  if (moisture >= status.moisture_recovery_pct) return { state: "resolve" };
+  return { state: "hold" };
+}
+
+function judgeTempLow(status: PlantStatus): Verdict {
+  const limit = status.temp_min_c;
+  if (limit === null) return { state: "resolve" }; // umbral desactivado
+  const temp = status.air_temp_c;
+  if (temp === null) return { state: "hold" }; // nodo sin DHT22
+  if (temp < limit) {
+    return { state: "open", detail: { air_temp_c: temp, temp_min_c: limit } };
+  }
+  if (temp >= limit + TEMP_HYSTERESIS_C) return { state: "resolve" };
+  return { state: "hold" };
+}
+
+function judgeTempHigh(status: PlantStatus): Verdict {
+  const limit = status.temp_max_c;
+  if (limit === null) return { state: "resolve" };
+  const temp = status.air_temp_c;
+  if (temp === null) return { state: "hold" };
+  if (temp > limit) {
+    return { state: "open", detail: { air_temp_c: temp, temp_max_c: limit } };
+  }
+  if (temp <= limit - TEMP_HYSTERESIS_C) return { state: "resolve" };
+  return { state: "hold" };
+}
+
+function judgeLowLight(status: PlantStatus): Verdict {
+  const limit = status.light_lux_min_24h;
+  if (limit === null) return { state: "resolve" };
+  const peak = status.light_lux_max_24h;
+  if (peak === null) return { state: "hold" }; // nodo sin BH1750 o sin datos aún
+  if (peak < limit) {
+    return {
+      state: "open",
+      detail: { light_lux_max_24h: peak, light_lux_min_24h: limit },
+    };
+  }
+  if (peak >= limit * LOW_LIGHT_RECOVERY_FACTOR) return { state: "resolve" };
+  return { state: "hold" };
+}

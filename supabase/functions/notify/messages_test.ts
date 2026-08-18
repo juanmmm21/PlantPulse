@@ -1,0 +1,158 @@
+// Tests del formato de los mensajes de Telegram.
+//
+//   node --test supabase/functions/notify/
+
+import test from "node:test";
+import assert from "node:assert/strict";
+
+import type { PlantStatus } from "./logic.ts";
+import {
+  escapeHtml,
+  formatAge,
+  formatAlertMessage,
+  formatDailySummary,
+  formatDuration,
+  formatNumber,
+} from "./messages.ts";
+
+function status(overrides: Partial<PlantStatus> = {}): PlantStatus {
+  return {
+    plant_id: "11111111-1111-1111-1111-111111111111",
+    name: "Monstera",
+    species: null,
+    location: "Salón",
+    alerts_enabled: true,
+    moisture_min_pct: 30,
+    moisture_recovery_pct: 35,
+    temp_min_c: null,
+    temp_max_c: null,
+    light_lux_min_24h: null,
+    offline_after_minutes: 180,
+    soil_moisture_pct: 50,
+    air_temp_c: null,
+    air_humidity_pct: null,
+    light_lux: null,
+    light_lux_max_24h: null,
+    last_reading_at: "2026-08-18T10:00:00Z",
+    minutes_since_reading: 4,
+    ...overrides,
+  };
+}
+
+test("escapa solo lo que exige el parse_mode HTML de Telegram", () => {
+  assert.equal(escapeHtml("Ficus & <b>Poto</b>"), "Ficus &amp; &lt;b&gt;Poto&lt;/b&gt;");
+  assert.equal(escapeHtml("Sansevieria"), "Sansevieria");
+});
+
+test("formatNumber usa coma decimal", () => {
+  assert.equal(formatNumber(23.456, 0), "23");
+  assert.equal(formatNumber(8.46, 1), "8,5");
+  assert.equal(formatNumber(12, 1), "12,0");
+  // toFixed redondea sobre el valor binario real, así que 8.45 (que en coma
+  // flotante es un pelín menor) baja a 8,4. Se documenta aquí para que nadie
+  // lo tome por un fallo la próxima vez que lo vea.
+  assert.equal(formatNumber(8.45, 1), "8,4");
+});
+
+test("formatAge cambia de unidad según la antigüedad", () => {
+  assert.equal(formatAge(null), "nunca");
+  assert.equal(formatAge(4), "hace 4 min");
+  assert.equal(formatAge(59), "hace 59 min");
+  assert.equal(formatAge(60), "hace 1 h");
+  assert.equal(formatAge(300), "hace 5 h");
+  assert.equal(formatAge(60 * 48), "hace 2 días");
+});
+
+test("formatDuration prefiere horas cuando son justas", () => {
+  assert.equal(formatDuration(180), "3 h");
+  assert.equal(formatDuration(90), "90 min");
+});
+
+test("el aviso de riego lleva el valor medido y el umbral", () => {
+  const mensaje = formatAlertMessage(
+    status({ soil_moisture_pct: 23 }),
+    "needs_water",
+  );
+
+  assert.match(mensaje, /🌱 <b>Monstera<\/b> · Salón/);
+  assert.match(mensaje, /💧 <b>Necesita agua<\/b>/);
+  assert.match(mensaje, /Humedad del suelo: 23 % \(umbral: 30 %\)/);
+  assert.match(mensaje, /Última lectura: hace 4 min/);
+});
+
+test("el aviso de nodo caído dice cuánto lleva sin publicar y su límite", () => {
+  const mensaje = formatAlertMessage(
+    status({ minutes_since_reading: 300 }),
+    "node_offline",
+  );
+
+  assert.match(mensaje, /📡 <b>El nodo no publica<\/b>/);
+  assert.match(mensaje, /Última lectura: hace 5 h \(límite: 3 h\)/);
+});
+
+test("una planta sin ubicación no arrastra un separador suelto", () => {
+  const mensaje = formatAlertMessage(status({ location: null }), "needs_water");
+
+  assert.match(mensaje, /^🌱 <b>Monstera<\/b>\n/);
+  assert.doesNotMatch(mensaje, /·/);
+});
+
+test("el nombre de la planta se escapa dentro del mensaje", () => {
+  const mensaje = formatAlertMessage(
+    status({ name: "Poto <test> & cía", soil_moisture_pct: 10 }),
+    "needs_water",
+  );
+
+  assert.match(mensaje, /Poto &lt;test&gt; &amp; cía/);
+});
+
+test("el aviso de frío y el de calor citan el umbral que se cruzó", () => {
+  const frio = formatAlertMessage(
+    status({ temp_min_c: 12, air_temp_c: 8.5 }),
+    "temp_low",
+  );
+  assert.match(frio, /🥶 <b>Frío<\/b>/);
+  assert.match(frio, /Temperatura del aire: 8,5 °C \(mínimo: 12,0 °C\)/);
+
+  const calor = formatAlertMessage(
+    status({ temp_max_c: 30, air_temp_c: 33.2 }),
+    "temp_high",
+  );
+  assert.match(calor, /🥵 <b>Calor<\/b>/);
+  assert.match(calor, /Temperatura del aire: 33,2 °C \(máximo: 30,0 °C\)/);
+});
+
+test("el aviso de poca luz habla del pico de 24 h", () => {
+  const mensaje = formatAlertMessage(
+    status({ light_lux_min_24h: 800, light_lux_max_24h: 120 }),
+    "low_light",
+  );
+
+  assert.match(mensaje, /🌑 <b>Poca luz<\/b>/);
+  assert.match(mensaje, /Pico de luz en 24 h: 120 lux \(mínimo: 800 lux\)/);
+});
+
+test("el resumen diario clasifica cada planta y cierra con el recuento", () => {
+  const resumen = formatDailySummary([
+    status({ name: "Monstera", soil_moisture_pct: 45 }),
+    status({ name: "Ficus", soil_moisture_pct: 22 }),
+    status({ name: "Poto", minutes_since_reading: 360 }),
+  ]);
+
+  assert.match(resumen, /✅ Monstera — 45 % de humedad/);
+  assert.match(resumen, /💧 Ficus — 22 % de humedad \(umbral: 30 %\)/);
+  assert.match(resumen, /📡 Poto — sin publicar \(hace 6 h\)/);
+  assert.match(resumen, /3 plantas · 1 necesita agua · 1 nodo caído/);
+});
+
+test("el resumen diario de un jardín sano lo dice explícitamente", () => {
+  const resumen = formatDailySummary([status({ soil_moisture_pct: 45 })]);
+
+  assert.match(resumen, /1 planta · todo en orden/);
+});
+
+test("el resumen diario aguanta que no haya plantas dadas de alta", () => {
+  const resumen = formatDailySummary([]);
+
+  assert.match(resumen, /No hay plantas dadas de alta/);
+});
