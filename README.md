@@ -52,12 +52,12 @@ PlantPulse/
 
 | Part | Role | Required |
 |---|---|---|
-| ESP32 DevKit V1 | MCU + WiFi | yes |
+| ESP32 DevKit (30- or 38-pin) | MCU + WiFi | yes |
 | Capacitive soil moisture sensor v1.2/v2.0 | soil moisture (analog, GPIO 34) | yes |
-| DHT22 / AM2302 module | air temperature + humidity (GPIO 4) | optional |
-| BH1750 module | light level in lux (I2C, GPIO 21/22) | optional |
+| DHT22 / AM2302 module | air temperature + humidity (GPIO 27) | optional |
+| BH1750 module | light level in lux (I2C, GPIO 25/26) | optional |
 
-Everything connects with female-female dupont wires; no soldering. Full wiring tables and an ASCII schematic are in [`docs/02-montaje-y-cableado.md`](docs/02-montaje-y-cableado.md).
+No soldering required. The 38-pin DevKit is exactly one inch wide, so on a breadboard it covers one whole header row — the default pins all sit on the reachable side. Full wiring tables, cable types and an ASCII schematic are in [`docs/02-montaje-y-cableado.md`](docs/02-montaje-y-cableado.md).
 
 ## Getting started
 

@@ -2,58 +2,70 @@
 
 Cómo conectar los sensores al ESP32. No hace falta soldar nada: todo va con cables dupont hembra-hembra directamente entre los pines de los módulos y los del ESP32.
 
+## Qué placa tienes
+
+Las DevKit de ESP32 vienen en dos anchos, y eso decide el montaje en protoboard:
+
+*   **30 pines** (~2,3 cm de ancho): deja una fila de agujeros libre a cada lado. Cualquier GPIO es alcanzable.
+*   **38 pines** (2,54 cm, una pulgada clavada): ocupa la protoboard de lado a lado y **solo deja libre la columna de un borde**. La otra fila del header queda tapada por la propia placa.
+
+Con la de 38 pines, la columna utilizable es la del lado de `3V3` / `EN` / `34` / `GND`, y todas las señales tienen que ir a pines de esa fila del header. Los pines por defecto del firmware están elegidos así, con lo que **las dos placas funcionan sin tocar nada**.
+
 ## Mapa de conexiones
 
-Con el ESP32 DevKit V1 **desenchufado del USB**, conecta:
+### Alimentación (los tres sensores)
 
-### Sensor de humedad de suelo (capacitivo)
+El header trae un solo pin `3V3`, así que se convierte en bus con la protoboard: un cable de `3V3` al raíl `+` y otro de `GND` al raíl `−`. A partir de ahí, cada sensor cuelga del raíl.
 
-| Pin del sensor | Pin del ESP32 |
+| Pin del módulo | Va a |
 |---|---|
-| VCC | 3V3 |
-| GND | GND |
-| AOUT | GPIO 34 |
+| VCC / `+` | raíl `+` (alimentado desde el `3V3` del ESP32) |
+| GND / `−` | raíl `−` (alimentado desde el `GND` del ESP32) |
 
-### DHT22 (módulo de 3 pines) — opcional
+### Señales
 
-| Pin del módulo | Pin del ESP32 |
-|---|---|
-| `+` / VCC | 3V3 |
-| `out` / DATA | GPIO 4 |
-| `-` / GND | GND |
+| Sensor | Pin del módulo | Pin del ESP32 |
+|---|---|---|
+| Humedad de suelo (capacitivo) | AOUT | `GPIO34` |
+| DHT22 | `out` / DATA | `GPIO27` |
+| BH1750 | SDA | `GPIO25` |
+| BH1750 | SCL | `GPIO26` |
+
+El `ADDR` del BH1750 se deja sin conectar.
 
 > Si compraste el DHT22 "suelto" de 4 patas en vez del módulo, necesita además una resistencia de 10 kΩ entre VCC y DATA. El módulo de 3 pines ya la lleva puesta — por eso la lista de compra recomienda el módulo.
 
-### BH1750 (luz) — opcional
+### Por qué estos pines y no otros
 
-| Pin del módulo | Pin del ESP32 |
-|---|---|
-| VCC | 3V3 |
-| GND | GND |
-| SCL | GPIO 22 |
-| SDA | GPIO 21 |
-| ADDR | sin conectar |
+De la columna accesible (`3V3 EN VP VN 34 35 32 33 25 26 27 14 12 GND 13 D2 D3 CMD 5V`) hay que descartar:
+
+*   **`34`, `35`, `VP` (36) y `VN` (39) son *input-only*.** No pueden poner nada a la salida: valen para el ADC del sensor de suelo y para nada más — ni DHT22 (protocolo bidireccional) ni I2C.
+*   **`12` es un pin de *strapping* (MTDI).** Si el ESP32 arranca con ese pin en alto, elige un voltaje de flash equivocado y no bootea. Un módulo con pull-up ahí deja la placa muerta.
+*   **`D2`, `D3` y `CMD` van a la flash SPI interna** del módulo (igual que `CLK`, `D0` y `D1` del otro lado). Tocarlos es garantía de que la placa no arranca.
+
+Quedan libres y seguros `32`, `33`, `25`, `26`, `27`, `13` y `14`. Se eligen `25`, `26` y `27` porque están consecutivos en el header, justo debajo del `34` que ya usa el sensor de suelo: cuatro cables seguidos y ninguna duda al montar.
+
+El I2C del ESP32 no está fijado a `21`/`22`: el sketch llama a `Wire.begin(PIN_I2C_SDA, PIN_I2C_SCL)`, así que remapearlo es solo cambiar los `#define` de `config.h`.
 
 ### Esquema completo
 
 ```text
-                        ┌──────────────────┐
-   Sensor suelo         │      ESP32       │        DHT22 (módulo)
-  ┌───────────┐         │    DevKit V1     │        ┌───────────┐
-  │  VCC ─────┼─────────┤ 3V3          3V3 ├────────┼───── +    │
-  │  GND ─────┼─────────┤ GND          GND ├────────┼───── -    │
-  │  AOUT ────┼─────────┤ GPIO34     GPIO4 ├────────┼───── out  │
-  └───────────┘         │                  │        └───────────┘
-                        │                  │         BH1750
-                        │              3V3 ├──────────── VCC
-                        │              GND ├──────────── GND
-                        │           GPIO22 ├──────────── SCL
-                        │           GPIO21 ├──────────── SDA
-                        └────────┬─────────┘
-                                 │ micro-USB → cargador
+  ESP32 · fila accesible del header        Protoboard
+  ┌────────────┐
+  │   3V3      ├──── cable rojo  ────►  raíl +  ●●●●●●●●●●●●●●●
+  │   GND      ├──── cable negro ────►  raíl −  ●●●●●●●●●●●●●●●
+  │            │                              ▲            ▲
+  │   GPIO34   ├──── AOUT ──── [ sensor de suelo ]         │
+  │   GPIO27   ├──── out  ──── [ DHT22 ]                   │
+  │   GPIO25   ├──── SDA  ──┐                              │
+  │   GPIO26   ├──── SCL  ──┴──── [ BH1750 ]               │
+  └────────────┘                                           │
+        VCC y GND de los tres módulos ─────────────────────┘
 ```
 
-Hay varios GND y 3V3 en la placa: vale cualquiera. Si te quedas corto de pines 3V3, usa la protoboard como regleta (un cable de 3V3 a una fila, y de esa fila a cada sensor).
+> Los raíles de un borde de la protoboard **no** están conectados con los del otro borde: usa un solo par y no te líes. Y en las protoboards de 830 puntos los raíles suelen estar cortados por la mitad (se ve el corte en la línea roja o azul); si usas las dos mitades, puentéalas.
+
+> **Cables:** los dupont hembra–hembra solo sirven para ir del ESP32 directamente al sensor, sin protoboard. Para este montaje necesitas 2 macho–macho (los puentes a los raíles) y 10 macho–hembra (punta hembra al pin del módulo, punta macho al agujero).
 
 ## Colocación en la maceta
 

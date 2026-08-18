@@ -24,10 +24,15 @@
 // --- Pines ------------------------------------------------------------------
 // Con la placa "ESP32 Dev Module" estos valores no hace falta tocarlos si
 // cableas como indica docs/02-montaje-y-cableado.md.
+//
+// La DevKit de 38 pines ocupa 1 pulgada exacta: montada en protoboard tapa
+// toda la fila derecha del header, así que las señales se llevan a pines de
+// la columna izquierda. Se evitan los input-only (34/35/36/39, que no pueden
+// hacer de DATA ni de I2C), el GPIO12 (strapping MTDI) y D2/D3/CMD (flash).
 #define PIN_SOIL_ADC 34  // salida analógica del sensor de humedad del suelo
-#define PIN_DHT      4   // pin de datos del DHT22
-#define PIN_I2C_SDA  21  // SDA del BH1750
-#define PIN_I2C_SCL  22  // SCL del BH1750
+#define PIN_DHT      27  // pin de datos del DHT22
+#define PIN_I2C_SDA  25  // SDA del BH1750
+#define PIN_I2C_SCL  26  // SCL del BH1750
 
 // --- Sensores opcionales ----------------------------------------------------
 // Pon a 0 el que no tengas montado y el firmware ni lo intentará leer
