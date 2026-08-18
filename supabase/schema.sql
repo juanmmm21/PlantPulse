@@ -6,8 +6,9 @@
 
 -- ---------------------------------------------------------------------------
 -- Tabla de plantas: una fila por planta/maceta monitorizada.
--- Los umbrales de humedad definen cuándo la app avisa de que hay que regar:
--- por debajo de moisture_min_pct la planta "necesita agua".
+-- Los umbrales de humedad definen cuándo hay que regar: por debajo de
+-- moisture_min_pct la planta "necesita agua". El resto de umbrales de aviso
+-- se añaden más abajo, en la sección de notificaciones.
 -- ---------------------------------------------------------------------------
 create table if not exists public.plants (
     id                uuid primary key default gen_random_uuid(),
@@ -42,7 +43,8 @@ create index if not exists readings_plant_created_idx
 
 -- ---------------------------------------------------------------------------
 -- Vista de conveniencia: la última lectura de cada planta con sus umbrales,
--- para que la pantalla principal de la app se resuelva con una sola petición.
+-- para que cualquier cliente resuelva "¿cómo están mis plantas?" con una
+-- sola petición.
 -- ---------------------------------------------------------------------------
 create or replace view public.latest_readings as
 select distinct on (r.plant_id)
@@ -64,7 +66,7 @@ order by r.plant_id, r.created_at desc;
 
 -- ---------------------------------------------------------------------------
 -- Seguridad (RLS). Proyecto personal de un solo usuario: el rol `anon`
--- (la clave pública que llevan el firmware y la app) puede leer plantas y
+-- (la clave pública que lleva el firmware) puede leer plantas y
 -- lecturas e insertar lecturas nuevas, y nada más. Las plantas se dan de
 -- alta desde el SQL Editor o el Table Editor del dashboard, que usan el
 -- rol de servicio y no pasan por estas políticas.
