@@ -21,7 +21,7 @@ Todo pasa dentro de Supabase, sin ningún servidor tuyo:
 
 La tabla `alerts` es la que evita que te machaquen a mensajes: un aviso se **abre** una sola vez cuando se cumple la condición, se marca como enviado cuando Telegram lo acepta, y no se vuelve a abrir hasta que se **cierra**. Y para cerrarse no basta con rozar el umbral, tiene que superarlo con margen (histéresis): una planta que se quede oscilando en el 30 % de humedad no te escribe cada media hora.
 
-Los cuatro tipos de aviso:
+Los tipos de aviso:
 
 | Aviso | Cuándo salta | Cuándo se cierra |
 |---|---|---|
@@ -137,7 +137,30 @@ set moisture_min_pct        = 35,   -- por debajo de esto, a regar
 where name = 'Monstera';
 ```
 
-Los umbrales de aire y luz solo tienen sentido en los nodos que lleven DHT22 y BH1750. En los que no los lleven, déjalos a `null` y esos avisos quedan desactivados.
+Los umbrales de aire y luz solo tienen sentido en los nodos que lleven DHT22 y BH1750. En los que no los lleven, déjalos a `null` y esos avisos quedan desactivados — que es como vienen de fábrica, para que quien monte solo el sensor de suelo no reciba avisos de sensores que no tiene.
+
+### Valores de partida
+
+No hay un número universal: depende de la especie y de dónde esté la maceta. Estos sirven para arrancar y afinar después con lo que veas en `readings`:
+
+| Tipo de planta | `moisture_min_pct` | `temp_min_c` | `temp_max_c` | `light_lux_min_24h` |
+|---|---|---|---|---|
+| Tropical de interior (monstera, poto, ficus) | 30–35 | 12 | 32 | 800 |
+| Suculenta o cactus | 15–20 | 8 | 38 | 2000 |
+| Helecho o calathea (les gusta húmedo y a la sombra) | 40–45 | 14 | 30 | 300 |
+| Aromáticas (albahaca, menta) | 35–40 | 10 | 32 | 1500 |
+
+Sobre la luz, para hacerse una idea de la escala que mide el BH1750 en casa: un salón bien iluminado a media tarde ronda los 200–500 lux, junto a una ventana orientada al sur se llega a 2000–5000, y un día nublado en el exterior pasa de 10 000. Por eso el umbral se compara contra el **pico** de 24 h y no contra la media.
+
+> Antes de fijar el umbral de luz, deja pasar un día entero y mira qué pico registra de verdad ese sitio:
+>
+> ```sql
+> select max(light_lux) as pico_24h, max(air_temp_c) as temp_max, min(air_temp_c) as temp_min
+> from public.readings
+> where plant_id = '<uuid>' and created_at > now() - interval '24 hours';
+> ```
+>
+> Si pones un mínimo por encima del pico que la planta ve normalmente, el aviso de poca luz se queda abierto para siempre y deja de significar nada.
 
 Para silenciar una planta temporalmente (obras, vacaciones, la tienes en remojo):
 
