@@ -76,3 +76,5 @@ Supabase es una base de datos PostgreSQL gestionada con API REST incluida. El pl
 ## Añadir más plantas
 
 Por cada nodo nuevo: inserta otra fila en `plants` (paso 1.3), copia su UUID al `config.h` de ese nodo y flashéalo. Todos los nodos comparten el mismo proyecto de Supabase.
+
+**Siguiente paso:** [04 · Notificaciones por Telegram](04-notificaciones-telegram.md), para que el móvil te avise cuando una planta necesite agua en vez de tener que mirar tú la base de datos.
