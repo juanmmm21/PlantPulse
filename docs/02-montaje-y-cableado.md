@@ -1,6 +1,6 @@
 # 02 · Montaje y cableado
 
-Cómo conectar los sensores al ESP32. No hace falta soldar nada: todo va con cables dupont hembra-hembra directamente entre los pines de los módulos y los del ESP32.
+Cómo conectar los sensores al ESP32. No hace falta soldar nada: todo va con cables dupont. Si montas más de un sensor necesitas además una protoboard pequeña, porque el ESP32 solo trae un pin `3V3` y la protoboard hace de regleta para repartirlo.
 
 ## Qué placa tienes
 

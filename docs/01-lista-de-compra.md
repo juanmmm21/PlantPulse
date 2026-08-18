@@ -6,10 +6,13 @@ Qué comprar para montar **un nodo de sensores** (una maceta monitorizada). Todo
 
 | Pieza | Qué es | Precio aprox. |
 |---|---|---|
-| **ESP32 DevKit V1** (30 pines, con WiFi) | El "cerebro": mide y envía los datos por WiFi | 5–9 € |
+| **ESP32 DevKit** (30 o 38 pines, con WiFi) | El "cerebro": mide y envía los datos por WiFi | 5–9 € |
 | **Sensor capacitivo de humedad de suelo v1.2/v2.0** | Se clava en la tierra y mide cuánta agua hay | 2–4 € |
-| **Cables dupont hembra-hembra** (pack de 40) | Para conectar sensores a la placa sin soldar | 3–5 € |
+| **Cables dupont surtidos** (pack de 40, con macho-hembra y macho-macho) | Para conectar sensores y protoboard sin soldar: el montaje completo lleva ~10 macho-hembra y 2 macho-macho | 3–5 € |
+| **Mini protoboard (400 puntos)** | Reparte el único pin `3V3` del ESP32 entre los tres módulos. Solo te la puedes saltar si montas nada más que el sensor de suelo | ~3 € |
 | **Cable micro-USB de datos + cargador USB** | Alimenta el nodo (cualquier cargador de móvil vale) | 0 € si tienes por casa |
+
+> 💡 Las DevKit vienen en dos anchos y ambas valen: la de 30 pines deja hueco a los dos lados de la protoboard y la de 38 ocupa una pulgada exacta, tapando una fila del header. Los pines por defecto del firmware están elegidos para que las dos funcionen sin recablear — el detalle está en [02 · Montaje y cableado](02-montaje-y-cableado.md).
 
 > ⚠️ **Compra el sensor de humedad CAPACITIVO, no el resistivo.** El resistivo (dos púas doradas tipo tenedor) se corroe en semanas dentro de la tierra húmeda y empieza a mentir. El capacitivo es una placa negra alargada sin metal expuesto y dura años.
 
@@ -24,7 +27,6 @@ El firmware trata ambos como opcionales: si no los montas, se desactivan en la c
 
 ## Opcional
 
-*   **Mini protoboard (400 puntos):** para probar el montaje antes de dejarlo fijo (~3 €).
 *   **Caja o tupper pequeño:** para proteger el ESP32 del agua de riego si la maceta está en exterior.
 
 **Total por nodo completo: ~15–25 €.**
