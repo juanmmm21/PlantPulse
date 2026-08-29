@@ -35,3 +35,7 @@ firmware/**/config.h
 AGENTS.md
 CLAUDE.md
 START_HERE.md
+
+# Estado local de la CLI de Supabase: cachés y el proyecto enlazado.
+# Se recrea con `supabase link`, no tiene sentido versionarlo.
+supabase/.temp/
