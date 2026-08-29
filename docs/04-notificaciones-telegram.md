@@ -32,7 +32,21 @@ Los tipos de aviso:
 
 > El aviso de luz mira el pico del día y no la lectura del momento a propósito: de noche cualquier planta marca 0 lux y no por eso le falta luz.
 
-Mientras un nodo está caído, los avisos que dependen de sus sensores se congelan: su última lectura es vieja y no dice nada del estado actual de la planta. Así un nodo sin WiFi te manda un aviso ("el nodo no publica"), no cuatro.
+Un umbral en `null` desactiva su aviso para esa planta: si `temp_min_c`, `temp_max_c` o `light_lux_min_24h` están vacíos no recibirás avisos de frío, calor ni poca luz por mucho que el nodo lleve el DHT22 y el BH1750 montados.
+
+Aparte de los avisos, el **resumen diario** manda una línea por planta con sus tres métricas —humedad, temperatura y pico de luz de 24 h— y solo cita el umbral de la que se está incumpliendo:
+
+```text
+🌱 PlantPulse · resumen diario
+
+✅ Dieffenbachia — 52 % humedad · 22,4 °C · 1800 lux
+🌑 Poto — 45 % humedad · 21,0 °C · 400 lux (mín. 1200)
+📡 Ficus — sin publicar (hace 6 h)
+
+3 plantas · 1 con poca luz · 1 nodo caído
+```
+
+Las métricas de un sensor que no está montado se omiten en vez de salir a cero. Mientras un nodo está caído, los avisos que dependen de sus sensores se congelan: su última lectura es vieja y no dice nada del estado actual de la planta. Así un nodo sin WiFi te manda un aviso ("el nodo no publica"), no cuatro.
 
 ## 1 · Actualizar el esquema
 
