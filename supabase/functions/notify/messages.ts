@@ -129,46 +129,158 @@ export function formatDailySummary(statuses: PlantStatus[]): string {
   }
 
   const lines: string[] = ["🌱 <b>PlantPulse</b> · resumen diario", ""];
-  let thirsty = 0;
-  let offline = 0;
+  const counts: DailyCounts = {
+    thirsty: 0,
+    uncomfortable: 0,
+    dark: 0,
+    offline: 0,
+  };
 
   for (const status of statuses) {
     const name = escapeHtml(status.name);
     const stale = status.minutes_since_reading === null ||
       status.minutes_since_reading > status.offline_after_minutes;
 
+    // Un nodo caído no dice nada del estado de la planta: se reporta el nodo
+    // y no se cuenta la planta en el resto de recuentos.
     if (stale) {
-      offline += 1;
+      counts.offline += 1;
       lines.push(`📡 ${name} — sin publicar (${formatAge(status.minutes_since_reading)})`);
       continue;
     }
 
-    const moisture = status.soil_moisture_pct;
-    if (moisture !== null && moisture < status.moisture_min_pct) {
-      thirsty += 1;
-      lines.push(
-        `💧 ${name} — ${formatNumber(moisture, 0)} % de humedad ` +
-        `(umbral: ${formatNumber(status.moisture_min_pct, 0)} %)`,
-      );
-    } else if (moisture !== null) {
-      lines.push(`✅ ${name} — ${formatNumber(moisture, 0)} % de humedad`);
-    } else {
+    const issues = dailyIssues(status);
+    if (issues.thirsty) counts.thirsty += 1;
+    if (issues.cold || issues.hot) counts.uncomfortable += 1;
+    if (issues.dark) counts.dark += 1;
+
+    const metrics = metricParts(status, issues);
+    if (metrics.length === 0) {
       lines.push(`❓ ${name} — sin lecturas`);
+      continue;
     }
+
+    lines.push(`${dailyEmoji(issues)} ${name} — ${metrics.join(" · ")}`);
   }
 
-  lines.push("", tally(statuses.length, thirsty, offline));
+  lines.push("", tally(statuses.length, counts));
   return lines.join("\n");
 }
 
-function tally(total: number, thirsty: number, offline: number): string {
+interface DailyIssues {
+  thirsty: boolean;
+  cold: boolean;
+  hot: boolean;
+  dark: boolean;
+}
+
+interface DailyCounts {
+  thirsty: number;
+  uncomfortable: number;
+  dark: number;
+  offline: number;
+}
+
+/**
+ * Compara una planta con sus umbrales para el resumen. A diferencia de los
+ * `judge*` de logic.ts no aplica histéresis ni conoce los avisos abiertos: el
+ * resumen es una foto del estado de ahora mismo, no la máquina de estados que
+ * decide si abrir o cerrar un aviso.
+ *
+ * Un umbral nulo (aviso desactivado para esa planta) nunca marca problema.
+ */
+function dailyIssues(status: PlantStatus): DailyIssues {
+  const temp = status.air_temp_c;
+  const peak = status.light_lux_max_24h;
+
+  return {
+    thirsty: status.soil_moisture_pct !== null &&
+      status.soil_moisture_pct < status.moisture_min_pct,
+    cold: temp !== null && status.temp_min_c !== null &&
+      temp < status.temp_min_c,
+    hot: temp !== null && status.temp_max_c !== null &&
+      temp > status.temp_max_c,
+    dark: peak !== null && status.light_lux_min_24h !== null &&
+      peak < status.light_lux_min_24h,
+  };
+}
+
+/**
+ * Las métricas de una planta en una sola línea. Una métrica sin dato se omite
+ * en lugar de imprimirse a cero: el nodo puede no llevar montados el DHT22 o
+ * el BH1750, y una temperatura inventada de 0 °C es peor que no decir nada.
+ *
+ * El umbral solo se imprime junto a la métrica que lo incumple, para que el
+ * resumen de un jardín sano quepa de un vistazo.
+ */
+function metricParts(status: PlantStatus, issues: DailyIssues): string[] {
+  const parts: string[] = [];
+
+  const moisture = status.soil_moisture_pct;
+  if (moisture !== null) {
+    const limit = issues.thirsty
+      ? ` (mín. ${formatNumber(status.moisture_min_pct, 0)} %)`
+      : "";
+    parts.push(`${formatNumber(moisture, 0)} % humedad${limit}`);
+  }
+
+  const temp = status.air_temp_c;
+  if (temp !== null) {
+    let limit = "";
+    if (issues.cold && status.temp_min_c !== null) {
+      limit = ` (mín. ${formatNumber(status.temp_min_c, 0)} °C)`;
+    } else if (issues.hot && status.temp_max_c !== null) {
+      limit = ` (máx. ${formatNumber(status.temp_max_c, 0)} °C)`;
+    }
+    parts.push(`${formatNumber(temp, 1)} °C${limit}`);
+  }
+
+  // Se informa del pico de 24 h y no de la lectura puntual por el mismo motivo
+  // que en el aviso de low_light: de noche cualquier planta marca 0 lux.
+  const peak = status.light_lux_max_24h;
+  if (peak !== null) {
+    const limit = issues.dark && status.light_lux_min_24h !== null
+      ? ` (mín. ${formatNumber(status.light_lux_min_24h, 0)})`
+      : "";
+    parts.push(`${formatNumber(peak, 0)} lux${limit}`);
+  }
+
+  return parts;
+}
+
+/** El problema más urgente manda en el emoji de la línea. */
+function dailyEmoji(issues: DailyIssues): string {
+  if (issues.thirsty) return EMOJI_BY_KIND.needs_water;
+  if (issues.hot) return EMOJI_BY_KIND.temp_high;
+  if (issues.cold) return EMOJI_BY_KIND.temp_low;
+  if (issues.dark) return EMOJI_BY_KIND.low_light;
+  return "✅";
+}
+
+function tally(total: number, counts: DailyCounts): string {
   const parts = [total === 1 ? "1 planta" : `${total} plantas`];
-  if (thirsty > 0) {
-    parts.push(thirsty === 1 ? "1 necesita agua" : `${thirsty} necesitan agua`);
+
+  if (counts.thirsty > 0) {
+    parts.push(
+      counts.thirsty === 1 ? "1 necesita agua" : `${counts.thirsty} necesitan agua`,
+    );
   }
-  if (offline > 0) {
-    parts.push(offline === 1 ? "1 nodo caído" : `${offline} nodos caídos`);
+  if (counts.uncomfortable > 0) {
+    parts.push(
+      counts.uncomfortable === 1
+        ? "1 fuera de su rango de temperatura"
+        : `${counts.uncomfortable} fuera de su rango de temperatura`,
+    );
   }
-  if (thirsty === 0 && offline === 0) parts.push("todo en orden");
+  if (counts.dark > 0) {
+    parts.push(counts.dark === 1 ? "1 con poca luz" : `${counts.dark} con poca luz`);
+  }
+  if (counts.offline > 0) {
+    parts.push(
+      counts.offline === 1 ? "1 nodo caído" : `${counts.offline} nodos caídos`,
+    );
+  }
+
+  if (parts.length === 1) parts.push("todo en orden");
   return parts.join(" · ");
 }

@@ -139,10 +139,103 @@ test("el resumen diario clasifica cada planta y cierra con el recuento", () => {
     status({ name: "Poto", minutes_since_reading: 360 }),
   ]);
 
-  assert.match(resumen, /✅ Monstera — 45 % de humedad/);
-  assert.match(resumen, /💧 Ficus — 22 % de humedad \(umbral: 30 %\)/);
+  assert.match(resumen, /✅ Monstera — 45 % humedad/);
+  assert.match(resumen, /💧 Ficus — 22 % humedad \(mín\. 30 %\)/);
   assert.match(resumen, /📡 Poto — sin publicar \(hace 6 h\)/);
   assert.match(resumen, /3 plantas · 1 necesita agua · 1 nodo caído/);
+});
+
+test("el resumen diario informa de temperatura y luz junto a la humedad", () => {
+  const resumen = formatDailySummary([
+    status({
+      name: "Dieffenbachia",
+      soil_moisture_pct: 45,
+      air_temp_c: 22.4,
+      light_lux_max_24h: 1800,
+      temp_min_c: 13,
+      temp_max_c: 30,
+      light_lux_min_24h: 1200,
+    }),
+  ]);
+
+  assert.match(resumen, /✅ Dieffenbachia — 45 % humedad · 22,4 °C · 1800 lux/);
+  assert.match(resumen, /1 planta · todo en orden/);
+});
+
+test("el resumen diario marca el umbral solo de la métrica que falla", () => {
+  const frio = formatDailySummary([
+    status({
+      soil_moisture_pct: 45,
+      air_temp_c: 9.2,
+      light_lux_max_24h: 1800,
+      temp_min_c: 13,
+      temp_max_c: 30,
+      light_lux_min_24h: 1200,
+    }),
+  ]);
+
+  assert.match(frio, /🥶 Monstera — 45 % humedad · 9,2 °C \(mín\. 13 °C\) · 1800 lux/);
+  assert.match(frio, /1 planta · 1 fuera de su rango de temperatura/);
+
+  const oscuro = formatDailySummary([
+    status({
+      soil_moisture_pct: 45,
+      air_temp_c: 22,
+      light_lux_max_24h: 400,
+      temp_min_c: 13,
+      temp_max_c: 30,
+      light_lux_min_24h: 1200,
+    }),
+  ]);
+
+  assert.match(oscuro, /🌑 Monstera — 45 % humedad · 22,0 °C · 400 lux \(mín\. 1200\)/);
+  assert.match(oscuro, /1 planta · 1 con poca luz/);
+});
+
+test("el calor manda sobre la falta de luz en el emoji, y la sed sobre todo", () => {
+  const calor = formatDailySummary([
+    status({
+      soil_moisture_pct: 45,
+      air_temp_c: 34,
+      light_lux_max_24h: 400,
+      temp_max_c: 30,
+      light_lux_min_24h: 1200,
+    }),
+  ]);
+  assert.match(calor, /🥵 Monstera/);
+
+  const sed = formatDailySummary([
+    status({
+      soil_moisture_pct: 12,
+      air_temp_c: 34,
+      light_lux_max_24h: 400,
+      temp_max_c: 30,
+      light_lux_min_24h: 1200,
+    }),
+  ]);
+  assert.match(sed, /💧 Monstera/);
+  assert.match(sed, /1 planta · 1 necesita agua · 1 fuera de su rango de temperatura · 1 con poca luz/);
+});
+
+test("el resumen diario omite las métricas de los sensores que no hay", () => {
+  // Nodo sin DHT22 ni BH1750: se informa de la humedad y nada más, en vez de
+  // inventar un 0 °C que parecería una helada.
+  const resumen = formatDailySummary([status({ soil_moisture_pct: 45 })]);
+
+  assert.match(resumen, /✅ Monstera — 45 % humedad$/m);
+  assert.doesNotMatch(resumen, /°C/);
+  assert.doesNotMatch(resumen, /lux/);
+});
+
+test("un umbral desactivado nunca marca problema en el resumen", () => {
+  // temp_min_c / light_lux_min_24h nulos = aviso desactivado para esa planta:
+  // se muestra el valor medido, pero sin juzgarlo.
+  const resumen = formatDailySummary([
+    status({ soil_moisture_pct: 45, air_temp_c: -4, light_lux_max_24h: 0 }),
+  ]);
+
+  assert.match(resumen, /✅ Monstera — 45 % humedad · -4,0 °C · 0 lux/);
+  assert.match(resumen, /1 planta · todo en orden/);
 });
 
 test("el resumen diario de un jardín sano lo dice explícitamente", () => {
