@@ -131,6 +131,27 @@ begin
 end
 $$;
 
+-- Valores añadidos después de crear el tipo: `add value if not exists` es lo
+-- que los incorpora a una base de datos ya desplegada.
+alter type public.alert_kind add value if not exists
+    'low_battery';   -- la batería del nodo bajó del umbral de la planta
+
+-- ---------------------------------------------------------------------------
+-- Nodos a batería (docs/05-nodos-a-bateria.md).
+--
+-- battery_v es nulo en los nodos enchufados: el firmware ni siquiera envía el
+-- campo si no mide batería. battery_low_v es el umbral del aviso por planta;
+-- nulo = aviso desactivado, porque depende de la química de la celda (una
+-- LiPo a 3,5 V va justa, una LiFePO4 a 3,5 V está recién cargada).
+-- ---------------------------------------------------------------------------
+alter table public.readings
+    add column if not exists battery_v numeric
+        check (battery_v is null or battery_v between 0 and 10);
+
+alter table public.plants
+    add column if not exists battery_low_v numeric
+        check (battery_low_v is null or battery_low_v > 0);
+
 -- ---------------------------------------------------------------------------
 -- Avisos abiertos y su historial. Un aviso se abre cuando se cumple su
 -- condición y se cierra (resolved_at) cuando deja de cumplirse con margen de
@@ -167,6 +188,9 @@ create index if not exists alerts_pending_idx
 -- `light_lux_max_24h` es el pico de luz del último día: se compara contra el
 -- mínimo diario en vez de contra la lectura puntual porque de noche cualquier
 -- planta marca 0 lux y no por eso le falta luz.
+--
+-- Las columnas nuevas van siempre al final del select: `create or replace view`
+-- solo admite añadir columnas detrás de las que ya existen.
 -- ---------------------------------------------------------------------------
 create or replace view public.plant_status as
 with latest as (
@@ -176,6 +200,7 @@ with latest as (
         air_temp_c,
         air_humidity_pct,
         light_lux,
+        battery_v,
         created_at
     from public.readings
     order by plant_id, created_at desc
@@ -208,7 +233,9 @@ select
     case
         when l.created_at is null then null
         else extract(epoch from (now() - l.created_at)) / 60.0
-    end                                               as minutes_since_reading
+    end                                               as minutes_since_reading,
+    p.battery_low_v,
+    l.battery_v
 from public.plants p
 left join latest l       on l.plant_id = p.id
 left join light_window w on w.plant_id = p.id;
