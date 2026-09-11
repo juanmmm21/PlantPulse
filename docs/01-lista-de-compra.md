@@ -35,4 +35,8 @@ El firmware trata ambos como opcionales: si no los montas, se desactivan en la c
 
 Cada maceta lleva su propio nodo (ESP32 + sensor de suelo). El DHT22 y el BH1750 miden el ambiente de la habitación, así que basta con ponerlos en **uno** de los nodos de cada estancia: para los demás compra solo ESP32 + sensor de suelo (~8–12 € por planta extra).
 
+## Si la maceta no tiene un enchufe cerca
+
+Para nodos sin cables, alimentados con batería, **no compres otra DevKit**: su regulador y su chip USB gastan varios mA incluso durmiendo y vacían una batería en pocos días. La lista de compra de un nodo a batería (placa XIAO ESP32-C6 o FireBeetle 2 ESP32-E + LiPo pequeña, ~12–15 € más el sensor) y el porqué están en [05 · Nodos inalámbricos a batería](05-nodos-a-bateria.md).
+
 **Siguiente paso:** [02 · Montaje y cableado](02-montaje-y-cableado.md).

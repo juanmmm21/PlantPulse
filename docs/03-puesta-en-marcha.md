@@ -50,12 +50,14 @@ Supabase es una base de datos PostgreSQL gestionada con API REST incluida. El pl
     [suelo] raw=2913 humedad=12.3%
     [dht22] 24.1 C, 51.2% HR
     [bh1750] 342.5 lux
-    [wifi] conectando a MiRedWifi.....
-    [wifi] conectado, ip 192.168.1.87
+    [wifi] conectando a MiRedWifi
+    [wifi] conectado en 2140 ms, ip 192.168.1.87
     [http] POST https://xxxx.supabase.co/rest/v1/readings
     [http] 201: lectura registrada
-    [sleep] durmiendo 30 minutos
+    [sleep] despierto 7930 ms; durmiendo 30 minutos
     ```
+
+    En los ciclos siguientes (los que empiezan al despertar del deep sleep, no tras pulsar el botón) la conexión sale como `[wifi] conexion rapida a MiRedWifi (canal 6)`: el nodo recuerda el canal y el router de la vez anterior y se ahorra buscar la red.
 
 2.  En Supabase, abre **Table Editor → readings**: tiene que haber una fila nueva con tus valores.
 3.  Haz ahora la **calibración** del sensor de suelo ([guía 02, última sección](02-montaje-y-cableado.md#calibración-del-sensor-de-suelo)) y vuelve a subir el firmware con tus dos valores.
@@ -76,5 +78,7 @@ Supabase es una base de datos PostgreSQL gestionada con API REST incluida. El pl
 ## Añadir más plantas
 
 Por cada nodo nuevo: inserta otra fila en `plants` (paso 1.3), copia su UUID al `config.h` de ese nodo y flashéalo. Todos los nodos comparten el mismo proyecto de Supabase.
+
+Para las macetas sin enchufe cerca, los nodos a batería (placa, sensor de suelo y una LiPo pequeña) tienen su propia guía: [05 · Nodos inalámbricos a batería](05-nodos-a-bateria.md).
 
 **Siguiente paso:** [04 · Notificaciones por Telegram](04-notificaciones-telegram.md), para que el móvil te avise cuando una planta necesite agua en vez de tener que mirar tú la base de datos.

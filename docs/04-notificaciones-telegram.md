@@ -29,10 +29,11 @@ Los tipos de aviso:
 | 📡 El nodo no publica | pasan más de `offline_after_minutes` (3 h por defecto) sin lecturas | en cuanto llega una lectura nueva |
 | 🥶 Frío / 🥵 Calor | la temperatura del aire cruza `temp_min_c` o `temp_max_c` | al volver con 1 °C de margen |
 | 🌑 Poca luz | el **pico** de luz de las últimas 24 h no llega a `light_lux_min_24h` | al superarlo con un 10 % de margen |
+| 🪫 Batería baja | la tensión de la batería del nodo baja de `battery_low_v` (solo [nodos a batería](05-nodos-a-bateria.md)) | al recargarla por encima del umbral con 0,2 V de margen |
 
 > El aviso de luz mira el pico del día y no la lectura del momento a propósito: de noche cualquier planta marca 0 lux y no por eso le falta luz.
 
-Un umbral en `null` desactiva su aviso para esa planta: si `temp_min_c`, `temp_max_c` o `light_lux_min_24h` están vacíos no recibirás avisos de frío, calor ni poca luz por mucho que el nodo lleve el DHT22 y el BH1750 montados.
+Un umbral en `null` desactiva su aviso para esa planta: si `temp_min_c`, `temp_max_c` o `light_lux_min_24h` están vacíos no recibirás avisos de frío, calor ni poca luz por mucho que el nodo lleve el DHT22 y el BH1750 montados. Lo mismo con `battery_low_v`, que viene vacío porque el umbral correcto depende del tipo de batería.
 
 Aparte de los avisos, el **resumen diario** manda una línea por planta con sus tres métricas —humedad, temperatura y pico de luz de 24 h— y solo cita el umbral de la que se está incumpliendo:
 
@@ -147,6 +148,7 @@ set moisture_min_pct        = 35,   -- por debajo de esto, a regar
     temp_min_c              = 12,   -- null = sin aviso de frío
     temp_max_c              = 30,   -- null = sin aviso de calor
     light_lux_min_24h       = 800,  -- null = sin aviso de poca luz
+    battery_low_v           = null, -- solo nodos a batería (LiPo: 3.5)
     offline_after_minutes   = 180   -- 6 ciclos de 30 min sin publicar
 where name = 'Monstera';
 ```
@@ -213,6 +215,7 @@ No tiene sentido bajar la revisión muy por debajo de los 15 minutos: el nodo so
 | Llega el resumen diario pero nunca los avisos | mira `select * from public.alerts order by opened_at desc;`: si no hay filas, es que ninguna condición se está cumpliendo (revisa los umbrales) |
 | Un aviso se queda con `notified_at` nulo | Telegram rechazó el mensaje; el siguiente ciclo lo reintenta solo. El motivo está en los logs de la función |
 | Avisos de "el nodo no publica" a diario | el nodo se queda sin WiFi o sin batería; sube `offline_after_minutes` si tu red tiene cortes largos |
+| Un nodo a batería nunca avisa de batería baja | `battery_low_v` está a `null` para esa planta, o el nodo no envía `battery_v` (`HAS_BATTERY_MONITOR 0` en su `config.h`) |
 
 ## Y ya está
 
