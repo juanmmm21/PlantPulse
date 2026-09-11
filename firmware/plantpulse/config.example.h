@@ -34,11 +34,36 @@
 #define PIN_I2C_SDA  25  // SDA del BH1750
 #define PIN_I2C_SCL  26  // SCL del BH1750
 
+// GPIO que alimenta el sensor de suelo SOLO mientras mide (su VCC va a este
+// pin en vez de a 3V3). El sensor capacitivo consume ~5 mA en continuo: en un
+// nodo enchufado da igual, pero a batería vacía la celda en semanas.
+//   -1 → sensor siempre alimentado desde 3V3 (nodo enchufado)
+//   Nodos a batería: ver docs/05-nodos-a-bateria.md para el pin de cada placa.
+// OJO: la calibración cambia si cambias esto; vuelve a medir aire y agua.
+#define PIN_SOIL_POWER -1
+
 // --- Sensores opcionales ----------------------------------------------------
 // Pon a 0 el que no tengas montado y el firmware ni lo intentará leer
 // (enviará null en esos campos).
 #define HAS_DHT22  1
 #define HAS_BH1750 1
+
+// --- Batería ----------------------------------------------------------------
+// Solo para nodos a batería (docs/05-nodos-a-bateria.md). A 0, el nodo ni mide
+// batería ni envía el campo battery_v.
+#define HAS_BATTERY_MONITOR 0
+// Pin ADC al que llega el punto medio del divisor resistivo de la batería.
+// Tiene que ser del ADC1 (en el ESP32 clásico, GPIO32–39): el ADC2 no se puede
+// usar a la vez que el WiFi.
+#define PIN_BATTERY_ADC 35
+// Tensión real de la batería / tensión en el pin. Con dos resistencias iguales
+// es 2.0; ajústalo comparando lo que imprime el monitor serie con un multímetro
+// en los bornes de la batería (los divisores de 1 MΩ suelen leer algo bajo).
+#define BATTERY_DIVIDER_RATIO 2.0f
+// Por debajo de esta tensión (medida en reposo) el nodo no enciende la radio y
+// duerme 12 h: protege la celda y evita reinicios por brownout en bucle.
+//   LiPo / Li-ion 3,7 V → 3.30   ·   LiFePO4 3,2 V → 2.95
+#define BATTERY_CUTOFF_V 3.30f
 
 // --- Calibración de humedad del suelo ---------------------------------------
 // Valores CRUDOS del ADC medidos con TU sensor (varían entre unidades):
@@ -52,4 +77,6 @@
 // Minutos de deep sleep entre una lectura y la siguiente. La humedad del
 // suelo cambia despacio: 30 minutos da sobra de resolución y alarga la vida
 // del sensor (medir en continuo lo degrada por electrólisis residual).
+// En nodos a batería, 60 minutos casi duplica la autonomía y sigue sobrando
+// para una maceta.
 #define SLEEP_MINUTES 30
