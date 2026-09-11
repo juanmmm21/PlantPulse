@@ -12,6 +12,16 @@
 // siguiente ciclo (milisegundos).
 #define WIFI_CONNECT_TIMEOUT_MS 20000UL
 
+// IP fija (opcional). Ahorra el DHCP, del orden de 1 s de radio por ciclo, lo
+// que en un nodo a batería se nota. Elige una IP fuera del rango DHCP de tu
+// router para que no se la dé a otro dispositivo. Las direcciones van con
+// comas, no con puntos.
+#define USE_STATIC_IP  0
+#define STATIC_IP      192, 168, 1, 60
+#define STATIC_GATEWAY 192, 168, 1, 1
+#define STATIC_SUBNET  255, 255, 255, 0
+#define STATIC_DNS     1, 1, 1, 1
+
 // --- Supabase ---------------------------------------------------------------
 // Project URL y anon key: dashboard de Supabase → Settings → API.
 #define SUPABASE_URL      "https://xxxxxxxxxxxx.supabase.co"

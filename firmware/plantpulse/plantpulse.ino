@@ -24,12 +24,15 @@
 
 // Valores por defecto de las opciones que se añadieron después de la primera
 // versión: así un config.h antiguo sigue compilando igual que antes (nodo
-// enchufado, sensor siempre alimentado y sin batería).
+// enchufado, sensor siempre alimentado, sin batería y con DHCP).
 #ifndef PIN_SOIL_POWER
 #define PIN_SOIL_POWER -1
 #endif
 #ifndef HAS_BATTERY_MONITOR
 #define HAS_BATTERY_MONITOR 0
+#endif
+#ifndef USE_STATIC_IP
+#define USE_STATIC_IP 0
 #endif
 
 #if HAS_DHT22
@@ -50,6 +53,9 @@ constexpr int kBatterySamples = 8;
 constexpr int kDhtMaxRetries = 3;
 constexpr int kHttpMaxRetries = 3;
 constexpr unsigned long kHttpTimeoutMs = 15000UL;
+// Con canal y BSSID conocidos la asociación tarda menos de un segundo; si en
+// este margen no ha conectado es que el router cambió de canal o de equipo.
+constexpr unsigned long kWifiFastConnectTimeoutMs = 5000UL;
 // Con la batería por debajo del corte se duerme mucho más: el nodo casi no
 // gasta y, en cuanto se recargue, vuelve a publicar solo sin tocar nada.
 constexpr int kLowBatterySleepMinutes = 12 * 60;
@@ -65,6 +71,18 @@ struct SensorReport {
   bool hasBattery = false;
   float batteryV = 0.0f;
 };
+
+// Canal y BSSID del último punto de acceso al que se conectó el nodo. Viven en
+// la RAM del RTC, que sobrevive al deep sleep (no a un corte de corriente): así
+// cada ciclo se salta el escaneo de canales, que es lo que más alarga el rato
+// con la radio encendida.
+constexpr uint32_t kWifiCacheMagic = 0x504C5031UL;  // "PLP1"
+struct WifiCache {
+  uint32_t magic;
+  int32_t channel;
+  uint8_t bssid[6];
+};
+RTC_DATA_ATTR WifiCache wifiCache = {0, 0, {0, 0, 0, 0, 0, 0}};
 
 #if HAS_DHT22
 DHT dht(PIN_DHT, DHT22);
@@ -189,21 +207,68 @@ void collectReadings(SensorReport &report) {
 #endif
 }
 
-bool connectWiFi() {
-  WiFi.mode(WIFI_STA);
-  WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
-  Serial.printf("[wifi] conectando a %s", WIFI_SSID);
+void applyStaticIp() {
+#if USE_STATIC_IP
+  // Con IP fija el nodo se ahorra el intercambio DHCP, que tras cada deep sleep
+  // se repite entero porque el chip no recuerda la concesión anterior.
+  if (!WiFi.config(IPAddress(STATIC_IP), IPAddress(STATIC_GATEWAY), IPAddress(STATIC_SUBNET),
+                   IPAddress(STATIC_DNS))) {
+    Serial.println("[wifi] no se pudo aplicar la ip fija; se sigue con dhcp");
+  }
+#endif
+}
 
+bool waitForWiFi(unsigned long timeoutMs) {
   const unsigned long start = millis();
   while (WiFi.status() != WL_CONNECTED) {
-    if (millis() - start > WIFI_CONNECT_TIMEOUT_MS) {
-      Serial.println("\n[wifi] timeout: no se pudo conectar");
+    if (millis() - start > timeoutMs) {
       return false;
     }
-    delay(250);
-    Serial.print(".");
+    delay(50);
   }
-  Serial.printf("\n[wifi] conectado, ip %s\n", WiFi.localIP().toString().c_str());
+  Serial.printf("[wifi] conectado en %lu ms, ip %s\n", millis() - start,
+                WiFi.localIP().toString().c_str());
+  return true;
+}
+
+void rememberAccessPoint() {
+  const uint8_t *bssid = WiFi.BSSID();
+  if (bssid == nullptr) {
+    Serial.println("[wifi] sin bssid tras conectar; no se guarda la cache");
+    return;
+  }
+  wifiCache.channel = WiFi.channel();
+  memcpy(wifiCache.bssid, bssid, sizeof(wifiCache.bssid));
+  wifiCache.magic = kWifiCacheMagic;
+}
+
+bool connectWiFi() {
+  // Sin esto, cada WiFi.begin() reescribe las credenciales en la flash: tiempo
+  // perdido en cada ciclo y desgaste sin ningún beneficio.
+  WiFi.persistent(false);
+  WiFi.mode(WIFI_STA);
+
+  if (wifiCache.magic == kWifiCacheMagic) {
+    Serial.printf("[wifi] conexion rapida a %s (canal %d)\n", WIFI_SSID,
+                  static_cast<int>(wifiCache.channel));
+    applyStaticIp();
+    WiFi.begin(WIFI_SSID, WIFI_PASSWORD, wifiCache.channel, wifiCache.bssid);
+    if (waitForWiFi(kWifiFastConnectTimeoutMs)) {
+      return true;
+    }
+    Serial.println("[wifi] la cache no vale (canal o router nuevos); busqueda completa");
+    wifiCache.magic = 0;
+    WiFi.disconnect();
+  }
+
+  Serial.printf("[wifi] conectando a %s\n", WIFI_SSID);
+  applyStaticIp();
+  WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
+  if (!waitForWiFi(WIFI_CONNECT_TIMEOUT_MS)) {
+    Serial.println("[wifi] timeout: no se pudo conectar");
+    return false;
+  }
+  rememberAccessPoint();
   return true;
 }
 
