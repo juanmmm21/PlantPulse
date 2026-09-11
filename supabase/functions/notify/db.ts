@@ -123,6 +123,8 @@ export async function fetchPlantStatuses(
     light_lux_max_24h: toNumber(row.light_lux_max_24h),
     last_reading_at: toText(row.last_reading_at),
     minutes_since_reading: toNumber(row.minutes_since_reading),
+    battery_low_v: toNumber(row.battery_low_v),
+    battery_v: toNumber(row.battery_v),
   }));
 }
 

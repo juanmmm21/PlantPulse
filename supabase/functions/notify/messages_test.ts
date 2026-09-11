@@ -35,6 +35,8 @@ function status(overrides: Partial<PlantStatus> = {}): PlantStatus {
     light_lux_max_24h: null,
     last_reading_at: "2026-08-18T10:00:00Z",
     minutes_since_reading: 4,
+    battery_low_v: null,
+    battery_v: null,
     ...overrides,
   };
 }
@@ -130,6 +132,40 @@ test("el aviso de poca luz habla del pico de 24 h", () => {
 
   assert.match(mensaje, /🌑 <b>Poca luz<\/b>/);
   assert.match(mensaje, /Pico de luz en 24 h: 120 lux \(mínimo: 800 lux\)/);
+});
+
+test("el aviso de batería baja da la tensión, el umbral y qué hacer", () => {
+  const mensaje = formatAlertMessage(
+    status({ battery_low_v: 3.5, battery_v: 3.418 }),
+    "low_battery",
+  );
+
+  assert.match(mensaje, /🪫 <b>Batería baja<\/b>/);
+  assert.match(mensaje, /Batería: 3,42 V \(umbral: 3,50 V\)/);
+  assert.match(mensaje, /Cárgala antes de que el nodo deje de publicar\./);
+});
+
+test("el resumen diario informa de la batería de los nodos que la miden", () => {
+  const resumen = formatDailySummary([
+    status({ name: "Pilea", soil_moisture_pct: 41, battery_low_v: 3.5, battery_v: 3.96 }),
+  ]);
+
+  assert.match(resumen, /✅ Pilea — 41 % humedad · 🔋 3,96 V$/m);
+  assert.match(resumen, /1 planta · todo en orden/);
+});
+
+test("la batería baja se marca en el resumen, pero la sed manda en el emoji", () => {
+  const soloBateria = formatDailySummary([
+    status({ name: "Pilea", soil_moisture_pct: 41, battery_low_v: 3.5, battery_v: 3.41 }),
+  ]);
+  assert.match(soloBateria, /🪫 Pilea — 41 % humedad · 🔋 3,41 V \(mín\. 3,50 V\)/);
+  assert.match(soloBateria, /1 planta · 1 con batería baja/);
+
+  const conSed = formatDailySummary([
+    status({ name: "Pilea", soil_moisture_pct: 12, battery_low_v: 3.5, battery_v: 3.41 }),
+  ]);
+  assert.match(conSed, /💧 Pilea/);
+  assert.match(conSed, /1 planta · 1 necesita agua · 1 con batería baja/);
 });
 
 test("el resumen diario clasifica cada planta y cierra con el recuento", () => {

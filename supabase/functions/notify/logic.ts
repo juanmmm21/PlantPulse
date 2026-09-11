@@ -7,7 +7,8 @@ export type AlertKind =
   | "node_offline"
   | "temp_low"
   | "temp_high"
-  | "low_light";
+  | "low_light"
+  | "low_battery";
 
 /** Una fila de la vista `public.plant_status`. */
 export interface PlantStatus {
@@ -29,6 +30,8 @@ export interface PlantStatus {
   light_lux_max_24h: number | null;
   last_reading_at: string | null;
   minutes_since_reading: number | null;
+  battery_low_v: number | null;
+  battery_v: number | null;
 }
 
 export type AlertDetail = Record<string, number | string | null>;
@@ -55,6 +58,10 @@ export interface AlertPlan {
 // alrededor del umbral generaría un mensaje sí y otro también.
 export const TEMP_HYSTERESIS_C = 1;
 export const LOW_LIGHT_RECOVERY_FACTOR = 1.1;
+// La tensión de una celda en reposo rebota unas décimas tras el esfuerzo de
+// la radio: sin margen, una batería justo en el umbral abriría y cerraría el
+// aviso ciclo tras ciclo. 0,2 V por encima solo se alcanza recargando.
+export const BATTERY_HYSTERESIS_V = 0.2;
 
 // Los avisos que dependen de un sensor se congelan mientras el nodo está
 // caído: su última lectura es vieja y no dice nada del estado actual.
@@ -63,6 +70,7 @@ const SENSOR_KINDS: AlertKind[] = [
   "temp_low",
   "temp_high",
   "low_light",
+  "low_battery",
 ];
 
 type Verdict =
@@ -105,6 +113,7 @@ export function evaluateAlerts(
       ["temp_low", judgeTempLow(status)],
       ["temp_high", judgeTempHigh(status)],
       ["low_light", judgeLowLight(status)],
+      ["low_battery", judgeLowBattery(status)],
     ];
 
     for (const [kind, rawVerdict] of verdicts) {
@@ -194,5 +203,20 @@ function judgeLowLight(status: PlantStatus): Verdict {
     };
   }
   if (peak >= limit * LOW_LIGHT_RECOVERY_FACTOR) return { state: "resolve" };
+  return { state: "hold" };
+}
+
+function judgeLowBattery(status: PlantStatus): Verdict {
+  const limit = status.battery_low_v;
+  if (limit === null) return { state: "resolve" };
+  const voltage = status.battery_v;
+  if (voltage === null) return { state: "hold" }; // nodo enchufado o sin medida
+  if (voltage < limit) {
+    return {
+      state: "open",
+      detail: { battery_v: voltage, battery_low_v: limit },
+    };
+  }
+  if (voltage >= limit + BATTERY_HYSTERESIS_V) return { state: "resolve" };
   return { state: "hold" };
 }

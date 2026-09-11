@@ -13,6 +13,7 @@ const EMOJI_BY_KIND: Record<AlertKind, string> = {
   temp_low: "🥶",
   temp_high: "🥵",
   low_light: "🌑",
+  low_battery: "🪫",
 };
 
 const TITLE_BY_KIND: Record<AlertKind, string> = {
@@ -21,6 +22,7 @@ const TITLE_BY_KIND: Record<AlertKind, string> = {
   temp_low: "Frío",
   temp_high: "Calor",
   low_light: "Poca luz",
+  low_battery: "Batería baja",
 };
 
 /** Escapa lo mínimo que exige el parse_mode HTML de Telegram. */
@@ -116,6 +118,15 @@ function bodyLines(status: PlantStatus, kind: AlertKind): string[] {
         `(mínimo: ${formatNumber(limit, 0)} lux)`,
       ];
     }
+    case "low_battery": {
+      const voltage = status.battery_v ?? 0;
+      const limit = status.battery_low_v ?? 0;
+      return [
+        `Batería: ${formatNumber(voltage, 2)} V ` +
+        `(umbral: ${formatNumber(limit, 2)} V)`,
+        "Cárgala antes de que el nodo deje de publicar.",
+      ];
+    }
   }
 }
 
@@ -133,6 +144,7 @@ export function formatDailySummary(statuses: PlantStatus[]): string {
     thirsty: 0,
     uncomfortable: 0,
     dark: 0,
+    lowBattery: 0,
     offline: 0,
   };
 
@@ -153,6 +165,7 @@ export function formatDailySummary(statuses: PlantStatus[]): string {
     if (issues.thirsty) counts.thirsty += 1;
     if (issues.cold || issues.hot) counts.uncomfortable += 1;
     if (issues.dark) counts.dark += 1;
+    if (issues.lowBattery) counts.lowBattery += 1;
 
     const metrics = metricParts(status, issues);
     if (metrics.length === 0) {
@@ -172,12 +185,14 @@ interface DailyIssues {
   cold: boolean;
   hot: boolean;
   dark: boolean;
+  lowBattery: boolean;
 }
 
 interface DailyCounts {
   thirsty: number;
   uncomfortable: number;
   dark: number;
+  lowBattery: number;
   offline: number;
 }
 
@@ -202,6 +217,8 @@ function dailyIssues(status: PlantStatus): DailyIssues {
       temp > status.temp_max_c,
     dark: peak !== null && status.light_lux_min_24h !== null &&
       peak < status.light_lux_min_24h,
+    lowBattery: status.battery_v !== null && status.battery_low_v !== null &&
+      status.battery_v < status.battery_low_v,
   };
 }
 
@@ -245,15 +262,27 @@ function metricParts(status: PlantStatus, issues: DailyIssues): string[] {
     parts.push(`${formatNumber(peak, 0)} lux${limit}`);
   }
 
+  const voltage = status.battery_v;
+  if (voltage !== null) {
+    const limit = issues.lowBattery && status.battery_low_v !== null
+      ? ` (mín. ${formatNumber(status.battery_low_v, 2)} V)`
+      : "";
+    parts.push(`🔋 ${formatNumber(voltage, 2)} V${limit}`);
+  }
+
   return parts;
 }
 
-/** El problema más urgente manda en el emoji de la línea. */
+/**
+ * El problema más urgente manda en el emoji de la línea. La batería va la
+ * última: es mantenimiento del nodo, no algo que le esté pasando a la planta.
+ */
 function dailyEmoji(issues: DailyIssues): string {
   if (issues.thirsty) return EMOJI_BY_KIND.needs_water;
   if (issues.hot) return EMOJI_BY_KIND.temp_high;
   if (issues.cold) return EMOJI_BY_KIND.temp_low;
   if (issues.dark) return EMOJI_BY_KIND.low_light;
+  if (issues.lowBattery) return EMOJI_BY_KIND.low_battery;
   return "✅";
 }
 
@@ -274,6 +303,13 @@ function tally(total: number, counts: DailyCounts): string {
   }
   if (counts.dark > 0) {
     parts.push(counts.dark === 1 ? "1 con poca luz" : `${counts.dark} con poca luz`);
+  }
+  if (counts.lowBattery > 0) {
+    parts.push(
+      counts.lowBattery === 1
+        ? "1 con batería baja"
+        : `${counts.lowBattery} con batería baja`,
+    );
   }
   if (counts.offline > 0) {
     parts.push(

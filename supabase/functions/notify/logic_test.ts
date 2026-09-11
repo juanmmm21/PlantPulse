@@ -34,6 +34,8 @@ function status(overrides: Partial<PlantStatus> = {}): PlantStatus {
     light_lux_max_24h: null,
     last_reading_at: "2026-08-18T10:00:00Z",
     minutes_since_reading: 10,
+    battery_low_v: null,
+    battery_v: null,
     ...overrides,
   };
 }
@@ -197,6 +199,50 @@ test("low_light necesita superar el mínimo con un 10 % de margen para cerrarse"
     [openAlert("low_light", 5)],
   );
   assert.deepEqual(holgado.toResolveIds, [5]);
+});
+
+test("low_battery abre por debajo del umbral con la tensión en el detalle", () => {
+  const plan = evaluateAlerts(
+    [status({ battery_low_v: 3.5, battery_v: 3.42 })],
+    [],
+  );
+
+  assert.deepEqual(plan.toOpen.map((a) => a.kind), ["low_battery"]);
+  assert.deepEqual(plan.toOpen[0].detail, { battery_v: 3.42, battery_low_v: 3.5 });
+});
+
+test("low_battery solo se cierra al recargar por encima del margen", () => {
+  // Tras dormir, la celda rebota unas centésimas: eso no cuenta como recarga.
+  const rebote = evaluateAlerts(
+    [status({ battery_low_v: 3.5, battery_v: 3.58 })],
+    [openAlert("low_battery", 11)],
+  );
+  assert.deepEqual(rebote.toResolveIds, []);
+
+  const recargada = evaluateAlerts(
+    [status({ battery_low_v: 3.5, battery_v: 3.7 })],
+    [openAlert("low_battery", 11)],
+  );
+  assert.deepEqual(recargada.toResolveIds, [11]);
+});
+
+test("un nodo enchufado (sin battery_v) nunca abre low_battery", () => {
+  const plan = evaluateAlerts(
+    [status({ battery_low_v: 3.5, battery_v: null })],
+    [],
+  );
+
+  assert.deepEqual(plan.toOpen, []);
+});
+
+test("con el nodo caído por batería agotada el aviso de batería sigue abierto", () => {
+  const plan = evaluateAlerts(
+    [status({ battery_low_v: 3.5, battery_v: 3.9, minutes_since_reading: 900 })],
+    [openAlert("low_battery", 12)],
+  );
+
+  assert.deepEqual(plan.toOpen.map((a) => a.kind), ["node_offline"]);
+  assert.deepEqual(plan.toResolveIds, []);
 });
 
 test("quitar un umbral cierra su aviso", () => {
