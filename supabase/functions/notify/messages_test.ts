@@ -37,6 +37,8 @@ function status(overrides: Partial<PlantStatus> = {}): PlantStatus {
     minutes_since_reading: 4,
     battery_low_v: null,
     battery_v: null,
+    moisture_dry_minutes: null,
+    minutes_dry: null,
     ...overrides,
   };
 }
@@ -80,6 +82,56 @@ test("el aviso de riego lleva el valor medido y el umbral", () => {
   assert.match(mensaje, /💧 <b>Necesita agua<\/b>/);
   assert.match(mensaje, /Humedad del suelo: 23 % \(umbral: 30 %\)/);
   assert.match(mensaje, /Última lectura: hace 4 min/);
+});
+
+test("el aviso de riego espaciado dice cuánto lleva seca", () => {
+  const mensaje = formatAlertMessage(
+    status({
+      moisture_min_pct: 1,
+      soil_moisture_pct: 0,
+      moisture_dry_minutes: 2880,
+      minutes_dry: 2900,
+    }),
+    "needs_water",
+  );
+
+  assert.match(mensaje, /Humedad del suelo: 0 % \(umbral: 1 %\)\nSeca desde hace 2 días\n/);
+});
+
+test("el aviso de riego normal no habla de rachas", () => {
+  const mensaje = formatAlertMessage(status({ soil_moisture_pct: 23 }), "needs_water");
+
+  assert.doesNotMatch(mensaje, /Seca desde/);
+});
+
+test("el resumen diario no pide agua para una planta seca que aún no la necesita", () => {
+  const resumen = formatDailySummary([
+    status({
+      name: "Sansevieria",
+      moisture_min_pct: 1,
+      soil_moisture_pct: 0,
+      moisture_dry_minutes: 2880,
+      minutes_dry: 1200,
+    }),
+  ]);
+
+  assert.match(resumen, /✅ Sansevieria — 0 % humedad \(seca desde hace 20 h\)/);
+  assert.match(resumen, /1 planta · todo en orden/);
+});
+
+test("el resumen diario pide agua cuando la racha seca se cumple", () => {
+  const resumen = formatDailySummary([
+    status({
+      name: "Sansevieria",
+      moisture_min_pct: 1,
+      soil_moisture_pct: 0,
+      moisture_dry_minutes: 2880,
+      minutes_dry: 3000,
+    }),
+  ]);
+
+  assert.match(resumen, /💧 Sansevieria — 0 % humedad \(mín\. 1 %\)/);
+  assert.match(resumen, /1 planta · 1 necesita agua/);
 });
 
 test("el aviso de nodo caído dice cuánto lleva sin publicar y su límite", () => {

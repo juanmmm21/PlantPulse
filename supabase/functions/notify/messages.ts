@@ -5,6 +5,7 @@
 // menos caracteres obliga a escapar (solo `&`, `<` y `>`), frente a MarkdownV2
 // que exige escapar hasta los puntos y los guiones.
 
+import { dryLongEnough } from "./logic.ts";
 import type { AlertKind, PlantStatus } from "./logic.ts";
 
 const EMOJI_BY_KIND: Record<AlertKind, string> = {
@@ -82,11 +83,17 @@ function bodyLines(status: PlantStatus, kind: AlertKind): string[] {
   switch (kind) {
     case "needs_water": {
       const moisture = status.soil_moisture_pct ?? 0;
-      return [
+      const lines = [
         `Humedad del suelo: ${formatNumber(moisture, 0)} % ` +
         `(umbral: ${formatNumber(status.moisture_min_pct, 0)} %)`,
-        lastReading,
       ];
+      // En las plantas de riego espaciado el porqué del aviso es el tiempo
+      // que lleva seca, no la humedad: a 0 % pueden pasar días sin avisar.
+      if (status.moisture_dry_minutes !== null) {
+        lines.push(`Seca desde ${formatAge(status.minutes_dry)}`);
+      }
+      lines.push(lastReading);
+      return lines;
     }
     case "node_offline": {
       const limit = formatDuration(status.offline_after_minutes);
@@ -204,13 +211,17 @@ interface DailyCounts {
  *
  * Un umbral nulo (aviso desactivado para esa planta) nunca marca problema.
  */
+function belowMoistureMin(status: PlantStatus): boolean {
+  return status.soil_moisture_pct !== null &&
+    status.soil_moisture_pct < status.moisture_min_pct;
+}
+
 function dailyIssues(status: PlantStatus): DailyIssues {
   const temp = status.air_temp_c;
   const peak = status.light_lux_max_24h;
 
   return {
-    thirsty: status.soil_moisture_pct !== null &&
-      status.soil_moisture_pct < status.moisture_min_pct,
+    thirsty: belowMoistureMin(status) && dryLongEnough(status),
     cold: temp !== null && status.temp_min_c !== null &&
       temp < status.temp_min_c,
     hot: temp !== null && status.temp_max_c !== null &&
@@ -235,9 +246,14 @@ function metricParts(status: PlantStatus, issues: DailyIssues): string[] {
 
   const moisture = status.soil_moisture_pct;
   if (moisture !== null) {
-    const limit = issues.thirsty
-      ? ` (mín. ${formatNumber(status.moisture_min_pct, 0)} %)`
-      : "";
+    let limit = "";
+    if (issues.thirsty) {
+      limit = ` (mín. ${formatNumber(status.moisture_min_pct, 0)} %)`;
+    } else if (belowMoistureMin(status)) {
+      // Seca pero aún sin tocarle riego: se dice cuánto lleva para que el 0 %
+      // de una sansevieria no parezca un sensor roto.
+      limit = ` (seca desde ${formatAge(status.minutes_dry)})`;
+    }
     parts.push(`${formatNumber(moisture, 0)} % humedad${limit}`);
   }
 
