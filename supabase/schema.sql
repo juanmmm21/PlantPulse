@@ -153,6 +153,18 @@ alter table public.plants
         check (battery_low_v is null or battery_low_v > 0);
 
 -- ---------------------------------------------------------------------------
+-- Plantas de riego espaciado (sansevieria, suculentas, cactus).
+--
+-- A estas no hay que regarlas cuando el sustrato se seca, sino cuando lleva
+-- un tiempo seco. moisture_dry_minutes es cuánto tiene que seguir la humedad
+-- por debajo de moisture_min_pct antes de abrir el aviso de riego; nulo = se
+-- avisa en cuanto baja, que es lo que quiere el resto de plantas.
+-- ---------------------------------------------------------------------------
+alter table public.plants
+    add column if not exists moisture_dry_minutes integer
+        check (moisture_dry_minutes is null or moisture_dry_minutes > 0);
+
+-- ---------------------------------------------------------------------------
 -- Avisos abiertos y su historial. Un aviso se abre cuando se cumple su
 -- condición y se cierra (resolved_at) cuando deja de cumplirse con margen de
 -- histéresis, para no avisar en cada ciclo mientras el problema sigue ahí.
@@ -211,6 +223,23 @@ light_window as (
     where created_at > now() - interval '24 hours'
       and light_lux is not null
     group by plant_id
+),
+-- Inicio de la racha seca actual: la primera lectura bajo el mínimo desde la
+-- última vez que la humedad llegó al nivel de recuperación. Se corta con la
+-- recuperación y no con el mínimo para que el ruido del sensor rozando el
+-- umbral (0 % → 1 % → 0 %) no reinicie la cuenta: solo la reinicia un riego.
+dry_streak as (
+    select r.plant_id, min(r.created_at) as dry_since
+    from public.readings r
+    join public.plants p on p.id = r.plant_id
+    where r.soil_moisture_pct < p.moisture_min_pct
+      and r.created_at > coalesce(
+          (select max(w.created_at)
+           from public.readings w
+           where w.plant_id = r.plant_id
+             and w.soil_moisture_pct >= p.moisture_min_pct + p.moisture_hysteresis_pct),
+          '-infinity'::timestamptz)
+    group by r.plant_id
 )
 select
     p.id                                              as plant_id,
@@ -235,10 +264,18 @@ select
         else extract(epoch from (now() - l.created_at)) / 60.0
     end                                               as minutes_since_reading,
     p.battery_low_v,
-    l.battery_v
+    l.battery_v,
+    p.moisture_dry_minutes,
+    -- Nulo si la última lectura no está bajo el mínimo: una racha que ya
+    -- terminó no significa nada para el aviso.
+    case
+        when l.soil_moisture_pct < p.moisture_min_pct
+        then extract(epoch from (now() - d.dry_since)) / 60.0
+    end                                               as minutes_dry
 from public.plants p
 left join latest l       on l.plant_id = p.id
-left join light_window w on w.plant_id = p.id;
+left join light_window w on w.plant_id = p.id
+left join dry_streak d   on d.plant_id = p.id;
 
 -- ---------------------------------------------------------------------------
 -- RLS de los avisos: `anon` no pinta nada aquí. El notificador se autentica
