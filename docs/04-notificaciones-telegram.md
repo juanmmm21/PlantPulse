@@ -25,7 +25,7 @@ Los tipos de aviso:
 
 | Aviso | Cuándo salta | Cuándo se cierra |
 |---|---|---|
-| 💧 Necesita agua | la humedad baja de `moisture_min_pct` | al llegar a `moisture_min_pct + moisture_hysteresis_pct` (5 puntos por defecto) |
+| 💧 Necesita agua | la humedad baja de `moisture_min_pct` (y, si la planta tiene `moisture_dry_minutes`, lleva ese tiempo por debajo) | al llegar a `moisture_min_pct + moisture_hysteresis_pct` (5 puntos por defecto) |
 | 📡 El nodo no publica | pasan más de `offline_after_minutes` (3 h por defecto) sin lecturas | en cuanto llega una lectura nueva |
 | 🥶 Frío / 🥵 Calor | la temperatura del aire cruza `temp_min_c` o `temp_max_c` | al volver con 1 °C de margen |
 | 🌑 Poca luz | el **pico** de luz de las últimas 24 h no llega a `light_lux_min_24h` | al superarlo con un 10 % de margen |
@@ -145,6 +145,7 @@ Todos los umbrales viven en la tabla `plants`, una fila por planta. Se cambian d
 update public.plants
 set moisture_min_pct        = 35,   -- por debajo de esto, a regar
     moisture_hysteresis_pct = 5,    -- margen para dar el aviso por resuelto
+    moisture_dry_minutes    = null, -- null = avisar en cuanto baje del mínimo
     temp_min_c              = 12,   -- null = sin aviso de frío
     temp_max_c              = 30,   -- null = sin aviso de calor
     light_lux_min_24h       = 800,  -- null = sin aviso de poca luz
@@ -152,6 +153,20 @@ set moisture_min_pct        = 35,   -- por debajo de esto, a regar
     offline_after_minutes   = 180   -- 6 ciclos de 30 min sin publicar
 where name = 'Monstera';
 ```
+
+### Plantas de riego espaciado
+
+A una sansevieria, una suculenta o un cactus no se les riega cuando el sustrato se seca, sino cuando **lleva un tiempo** seco. Para eso está `moisture_dry_minutes`: el aviso de riego solo salta cuando la humedad lleva al menos ese tiempo seguido por debajo de `moisture_min_pct`.
+
+```sql
+update public.plants
+set moisture_min_pct        = 1,     -- el sensor satura a 0 % en seco: < 1 % es "seco del todo"
+    moisture_hysteresis_pct = 9,     -- la racha solo se reinicia al pasar del 10 %
+    moisture_dry_minutes    = 2880   -- 2 días seguidos a 0 % antes de avisar
+where name = 'Sansevieria';
+```
+
+La racha seca la calcula la vista `plant_status` (`minutes_dry`) desde la primera lectura bajo el mínimo posterior al último riego. El "último riego" es la última lectura que llegó al nivel de recuperación (`moisture_min_pct + moisture_hysteresis_pct`), no la última por encima del mínimo: así el ruido del sensor rondando el 0 % no reinicia la cuenta. Mientras la racha no se cumple, el resumen diario muestra la planta en verde con cuánto lleva seca, `0 % humedad (seca desde hace 20 h)`, para que un 0 % no parezca un sensor roto.
 
 Los umbrales de aire y luz solo tienen sentido en los nodos que lleven DHT22 y BH1750. En los que no los lleven, déjalos a `null` y esos avisos quedan desactivados — que es como vienen de fábrica, para que quien monte solo el sensor de suelo no reciba avisos de sensores que no tiene.
 
@@ -163,6 +178,7 @@ No hay un número universal: depende de la especie y de dónde esté la maceta. 
 |---|---|---|---|---|
 | Tropical de interior (monstera, poto, ficus) | 30–35 | 12 | 32 | 800 |
 | Suculenta o cactus | 15–20 | 8 | 38 | 2000 |
+| Sansevieria (riego espaciado: `moisture_dry_minutes = 2880`) | 1 | 10 | 32 | 300 |
 | Helecho o calathea (les gusta húmedo y a la sombra) | 40–45 | 14 | 30 | 300 |
 | Aromáticas (albahaca, menta) | 35–40 | 10 | 32 | 1500 |
 
