@@ -125,6 +125,8 @@ export async function fetchPlantStatuses(
     minutes_since_reading: toNumber(row.minutes_since_reading),
     battery_low_v: toNumber(row.battery_low_v),
     battery_v: toNumber(row.battery_v),
+    moisture_dry_minutes: toNumber(row.moisture_dry_minutes),
+    minutes_dry: toNumber(row.minutes_dry),
   }));
 }
 

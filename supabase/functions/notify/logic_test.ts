@@ -36,6 +36,8 @@ function status(overrides: Partial<PlantStatus> = {}): PlantStatus {
     minutes_since_reading: 10,
     battery_low_v: null,
     battery_v: null,
+    moisture_dry_minutes: null,
+    minutes_dry: null,
     ...overrides,
   };
 }
@@ -84,6 +86,69 @@ test("cierra needs_water al alcanzar el nivel de recuperación", () => {
   );
 
   assert.deepEqual(plan.toOpen, []);
+  assert.deepEqual(plan.toResolveIds, [7]);
+});
+
+test("una planta de riego espaciado no avisa hasta cumplir su tiempo seca", () => {
+  // Sansevieria: 0 % durante un día no es motivo de riego si pide dos.
+  const plan = evaluateAlerts(
+    [status({
+      moisture_min_pct: 1,
+      moisture_recovery_pct: 10,
+      soil_moisture_pct: 0,
+      moisture_dry_minutes: 2880,
+      minutes_dry: 1440,
+    })],
+    [],
+  );
+
+  assert.deepEqual(plan.toOpen, []);
+  assert.deepEqual(plan.toResolveIds, []);
+});
+
+test("cumplido el tiempo seca se abre needs_water con la racha en el detalle", () => {
+  const plan = evaluateAlerts(
+    [status({
+      moisture_min_pct: 1,
+      moisture_recovery_pct: 10,
+      soil_moisture_pct: 0,
+      moisture_dry_minutes: 2880,
+      minutes_dry: 2900,
+    })],
+    [],
+  );
+
+  assert.equal(plan.toOpen.length, 1);
+  assert.equal(plan.toOpen[0].kind, "needs_water");
+  assert.deepEqual(plan.toOpen[0].detail, {
+    soil_moisture_pct: 0,
+    moisture_min_pct: 1,
+    minutes_dry: 2900,
+    moisture_dry_minutes: 2880,
+  });
+});
+
+test("una racha seca sin calcular no abre el aviso de riego espaciado", () => {
+  const plan = evaluateAlerts(
+    [status({ soil_moisture_pct: 0, moisture_dry_minutes: 2880, minutes_dry: null })],
+    [],
+  );
+
+  assert.deepEqual(plan.toOpen, []);
+});
+
+test("el riego cierra el aviso de riego espaciado como cualquier otro", () => {
+  const plan = evaluateAlerts(
+    [status({
+      moisture_min_pct: 1,
+      moisture_recovery_pct: 10,
+      soil_moisture_pct: 38,
+      moisture_dry_minutes: 2880,
+      minutes_dry: null,
+    })],
+    [openAlert("needs_water", 7)],
+  );
+
   assert.deepEqual(plan.toResolveIds, [7]);
 });
 

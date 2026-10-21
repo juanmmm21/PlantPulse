@@ -32,6 +32,8 @@ export interface PlantStatus {
   minutes_since_reading: number | null;
   battery_low_v: number | null;
   battery_v: number | null;
+  moisture_dry_minutes: number | null;
+  minutes_dry: number | null;
 }
 
 export type AlertDetail = Record<string, number | string | null>;
@@ -151,17 +153,33 @@ function judgeOffline(status: PlantStatus, offline: boolean): Verdict {
   };
 }
 
+/**
+ * Si una planta bajo el mínimo ya ha estado seca el tiempo que pide antes de
+ * regarla. Las plantas sin `moisture_dry_minutes` lo cumplen siempre; para el
+ * resto, una racha sin calcular (sin lecturas bajo el mínimo) cuenta como que
+ * todavía no.
+ */
+export function dryLongEnough(status: PlantStatus): boolean {
+  const required = status.moisture_dry_minutes;
+  if (required === null) return true;
+  return status.minutes_dry !== null && status.minutes_dry >= required;
+}
+
 function judgeNeedsWater(status: PlantStatus): Verdict {
   const moisture = status.soil_moisture_pct;
   if (moisture === null) return { state: "hold" };
   if (moisture < status.moisture_min_pct) {
-    return {
-      state: "open",
-      detail: {
-        soil_moisture_pct: moisture,
-        moisture_min_pct: status.moisture_min_pct,
-      },
+    // Seca pero aún dentro de su margen: ni se abre ni se cierra nada.
+    if (!dryLongEnough(status)) return { state: "hold" };
+    const detail: AlertDetail = {
+      soil_moisture_pct: moisture,
+      moisture_min_pct: status.moisture_min_pct,
     };
+    if (status.moisture_dry_minutes !== null) {
+      detail.minutes_dry = status.minutes_dry;
+      detail.moisture_dry_minutes = status.moisture_dry_minutes;
+    }
+    return { state: "open", detail };
   }
   if (moisture >= status.moisture_recovery_pct) return { state: "resolve" };
   return { state: "hold" };
